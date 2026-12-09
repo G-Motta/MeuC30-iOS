@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Espelho em Python do parser e da fila Swift, com testes nomeados.
+
+Limitação honesta: valida a lógica contra casos construídos e o pacote
+capturado. NÃO prova aceitação pelo C30, não compila o Swift e não
+identifica o componente do valor 90.
+"""
+import struct
+
+def frame(vendor, command, payload=b""):
+    return bytes([0xFF, 0x04, 0x00, len(payload)]) + struct.pack(">HH", vendor, command) + payload
+
+class Parser:
+    def __init__(self): self.buffer = bytearray()
+    def _discard_invalid(self, reason):
+        nxt = self.buffer.find(0xFF, 1)
+        if nxt > 0:
+            discarded = bytes(self.buffer[:nxt]); del self.buffer[:nxt]
+        else:
+            discarded = bytes(self.buffer); self.buffer.clear()
+        return [("unknown", discarded, reason)]
+    def append(self, data):
+        self.buffer += data
+        events = []
+        if len(self.buffer) > 512:
+            events.append(("unknown", bytes(self.buffer), "limite")); self.buffer.clear(); return events
+        while self.buffer:
+            if self.buffer[0] != 0xFF:
+                nxt = self.buffer.find(0xFF)
+                if nxt > 0:
+                    events.append(("unknown", bytes(self.buffer[:nxt]), "sem cabecalho")); del self.buffer[:nxt]; continue
+                events.append(("unknown", bytes(self.buffer), "sem cabecalho")); self.buffer.clear(); break
+            if len(self.buffer) >= 2 and self.buffer[1] != 0x04:
+                events += self._discard_invalid("segundo byte"); continue
+            if len(self.buffer) >= 3 and self.buffer[2] != 0x00:
+                events += self._discard_invalid("terceiro byte"); continue
+            if len(self.buffer) < 8: break
+            total = 8 + self.buffer[3]
+            if total > 512:
+                events += self._discard_invalid("comprimento"); continue
+            if len(self.buffer) < total: break
+            raw = bytes(self.buffer[:total]); del self.buffer[:total]
+            vendor, command = struct.unpack(">HH", raw[4:8])
+            events.append(("packet", vendor, command, raw[8:]))
+        return events
+
+class Queue:
+    def __init__(self):
+        self.pending=[]; self.current=None; self.phase="idle"; self.stale=0
+    def enqueue(self,item): self.pending.append(item)
+    def start_next(self):
+        if self.current or not self.pending: return None
+        self.current=self.pending.pop(0); self.phase="writing"; return self.current
+    def write_callback(self, uuid, expected, error=None):
+        if uuid != expected: return "ignoredWrongCharacteristic"
+        if self.stale>0: self.stale-=1; return "ignoredStale"
+        if not self.current or self.phase!="writing": return "ignoredNoPendingWrite"
+        if error:
+            item=self.current; self.current=None; self.phase="idle"; return ("failed",item)
+        self.phase="awaitingReply"; return ("accepted",self.current)
+    def write_timeout(self):
+        if not self.current or self.phase!="writing": return None
+        item=self.current; self.current=None; self.phase="idle"; self.stale+=1; return item
+    def reply(self, command, vendor=0x000A, uuid="1102", expected_uuid="1102"):
+        if uuid.upper() != expected_uuid.upper(): return None
+        if not self.current or self.phase!="awaitingReply": return None
+        if vendor != 0x000A: return None
+        if command != (self.current[1]|0x8000): return None
+        item=self.current; self.current=None; self.phase="idle"; return item
+    def reply_timeout(self):
+        if not self.current or self.phase!="awaitingReply": return None
+        item=self.current; self.current=None; self.phase="idle"; return item
+    def cancel_all(self, disconnected=False):
+        if not disconnected and self.current and self.phase=="writing": self.stale+=1
+        self.pending=[]; self.current=None; self.phase="idle"
+    def begin_new_session(self):
+        self.pending=[]; self.current=None; self.phase="idle"; self.stale=0
+
+CAPTURED = bytes.fromhex("FF040002000A8307005A")
+W = "1101"
+tests = []
+def test(name):
+    def deco(fn): tests.append((name,fn)); return fn
+    return deco
+
+@test("parser: pacote valido capturado")
+def _(): assert Parser().append(CAPTURED)==[("packet",0x000A,0x8307,bytes([0,0x5A]))]
+@test("parser: fragmentado")
+def _():
+    p=Parser(); assert p.append(b"\xff")==[]; assert p.append(bytes.fromhex("040002"))==[]
+    assert p.append(bytes.fromhex("000A8307005A"))[0][2]==0x8307
+@test("parser: concatenados")
+def _(): assert len(Parser().append(CAPTURED+CAPTURED))==2
+@test("parser: cabecalho invalido primeiro byte")
+def _(): assert Parser().append(b"\x01\x02")[0][0]=="unknown"
+@test("parser: FF com segundo byte incorreto")
+def _():
+    e=Parser().append(bytes.fromhex("FF050000000A8307")); assert e[0][0]=="unknown" and "segundo" in e[0][2]
+@test("parser: FF com terceiro byte incorreto")
+def _():
+    e=Parser().append(bytes.fromhex("FF040100000A8307")); assert e[0][0]=="unknown" and "terceiro" in e[0][2]
+@test("parser: payload menor que declarado espera")
+def _():
+    p=Parser(); assert p.append(bytes.fromhex("FF040004000A830700"))==[] and len(p.buffer)==9
+@test("parser: payload maior que declarado nao some")
+def _():
+    e=Parser().append(bytes.fromhex("FF040000000A8306AABB"))
+    assert e[0][0]=="packet" and e[1]==("unknown",b"\xaa\xbb","sem cabecalho")
+@test("parser: incompleto fica no buffer")
+def _():
+    p=Parser(); assert p.append(bytes.fromhex("FF04000200"))==[] and len(p.buffer)==5
+@test("parser: buffer acima do limite")
+def _():
+    p=Parser(); assert p.append(b"\xff"*600)[0][0]=="unknown" and not p.buffer
+@test("parser: dados desconhecidos preservados")
+def _(): assert Parser().append(b"\x10\x20")[0][1]==b"\x10\x20"
+@test("parser: ressincroniza apos cabecalho invalido")
+def _():
+    e=Parser().append(b"\xff\x09\x09"+CAPTURED); assert e[0][0]=="unknown" and e[1][0]=="packet"
+@test("fila: fluxo normal escrita depois resposta")
+def _():
+    q=Queue(); q.enqueue(("a",0x0307)); assert q.start_next()==("a",0x0307)
+    assert q.reply(0x8307) is None
+    assert q.write_callback(W,W)[0]=="accepted"; assert q.reply(0x8307)==("a",0x0307)
+@test("fila: erro de escrita libera proximo")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.enqueue(("b",0x0307)); q.start_next()
+    assert q.write_callback(W,W,"falha")[0]=="failed"; assert q.start_next()==("b",0x0307)
+@test("fila: timeout de resposta so apos escrita")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); assert q.reply_timeout() is None
+    q.write_callback(W,W); assert q.reply_timeout()==("a",0x0306)
+@test("fila: resposta fora de ordem ignorada")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.write_callback(W,W)
+    assert q.reply(0x8307) is None and q.phase=="awaitingReply"
+@test("fila: desconexao durante envio e callback atrasado")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.cancel_all()
+    q.enqueue(("b",0x0307)); q.start_next()
+    assert q.write_callback(W,W)=="ignoredStale" and q.phase=="writing"
+    assert q.write_callback(W,W)[0]=="accepted"
+@test("fila: timeout de escrita e callback atrasado")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.enqueue(("b",0x0307)); q.start_next()
+    assert q.write_timeout()==("a",0x0306); assert q.start_next()==("b",0x0307)
+    assert q.write_callback(W,W)=="ignoredStale"
+@test("fila: callback de outra caracteristica ignorado")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next()
+    assert q.write_callback("FF15",W)=="ignoredWrongCharacteristic" and q.phase=="writing"
+@test("fila: proximo so depois da conclusao")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.enqueue(("b",0x0307))
+    assert q.start_next()[0]=="a" and q.start_next() is None
+    q.write_callback(W,W); assert q.start_next() is None
+    q.reply(0x8306); assert q.start_next()[0]=="b"
+@test("fila: cancelamento aguardando resposta")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.write_callback(W,W); q.cancel_all()
+    assert q.reply(0x8306) is None and q.current is None
+
+@test("fila: reconexao sem callback antigo aceita confirmacao legitima")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.write_timeout()
+    assert q.stale==1
+    q.begin_new_session(); assert q.stale==0
+    q.enqueue(("b",0x0307)); q.start_next()
+    assert q.write_callback(W,W)[0]=="accepted"
+@test("fila: cancelamento por desconexao nao espera callback atrasado")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.cancel_all(disconnected=True)
+    assert q.stale==0
+    q.enqueue(("b",0x0307)); q.start_next(); assert q.write_callback(W,W)[0]=="accepted"
+@test("fila: resposta com vendor errado ignorada")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.write_callback(W,W)
+    assert q.reply(0x8306, vendor=0x001D) is None and q.phase=="awaitingReply"
+@test("fila: resposta de caracteristica errada ignorada")
+def _():
+    q=Queue(); q.enqueue(("a",0x0306)); q.start_next(); q.write_callback(W,W)
+    assert q.reply(0x8306, uuid="FF14") is None and q.phase=="awaitingReply"
+@test("frame: leitura 0307")
+def _(): assert frame(0x000A,0x0307).hex().upper()=="FF040000000A0307"
+
+failed=0
+for name,fn in tests:
+    try:
+        fn(); print(f"PASS {name}")
+    except AssertionError as e:
+        failed+=1; print(f"FAIL {name}: {e}")
+print(f"{len(tests)-failed}/{len(tests)} testes Python passaram.")
+print("Nao prova aceitacao pelo C30 nem compila o Swift.")
+raise SystemExit(1 if failed else 0)
