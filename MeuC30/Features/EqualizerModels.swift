@@ -1,0 +1,44 @@
+import Foundation
+
+/// Bandas exibidas na tela de EQ. Frequências/Q/ganhos vieram do código da
+/// v0.1 e NÃO foram comprovados neste aparelho: servem só para a interface
+/// local. Nenhum frame de EQ é enviado na v0.2.
+struct EQBand: Identifiable {
+    let id: Int
+    let hz: Int
+    let q: Double
+    let baseGainDB: Double
+    var label: String {
+        hz >= 1000 ? String(format: "%.1gk", Double(hz) / 1000).replacingOccurrences(of: ".0", with: "") : "\(hz)"
+    }
+}
+
+enum EQModel {
+    static let bands: [EQBand] = [
+        EQBand(id: 0, hz: 20, q: 1.5, baseGainDB: -10.0),
+        EQBand(id: 1, hz: 160, q: 1.4, baseGainDB: -8.0),
+        EQBand(id: 2, hz: 300, q: 0.8, baseGainDB: -5.0),
+        EQBand(id: 3, hz: 800, q: 1.0, baseGainDB: -3.0),
+        EQBand(id: 4, hz: 1800, q: 1.5, baseGainDB: 3.1),
+        EQBand(id: 5, hz: 2800, q: 1.5, baseGainDB: 3.0),
+        EQBand(id: 6, hz: 5000, q: 1.0, baseGainDB: -4.0),
+        EQBand(id: 7, hz: 8000, q: 1.2, baseGainDB: 4.0),
+        EQBand(id: 8, hz: 16000, q: 0.5, baseGainDB: 4.0),
+    ]
+    static let offsetRange: ClosedRange<Double> = -6...6
+
+    /// Presets apenas visuais/locais — não são calibração oficial.
+    static let presets: [(name: String, offsets: [Double])] = [
+        ("Classic", [0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ("Graves", [4, 3, 2, 0, 0, 0, 0, 0, 0]),
+        ("Voz", [-2, -1, 0, 2, 3, 2, 0, 0, -1]),
+        ("Agudos", [0, 0, 0, 0, 0, 1, 2, 3, 2]),
+    ]
+
+    static func clamped(_ offsets: [Double]) -> [Double] {
+        bands.indices.map { i in
+            let v = i < offsets.count ? offsets[i] : 0
+            return min(offsetRange.upperBound, max(offsetRange.lowerBound, v))
+        }
+    }
+}
