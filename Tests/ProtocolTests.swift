@@ -1,0 +1,312 @@
+import XCTest
+@testable import MeuC30
+
+final class ParserTests: XCTestCase {
+    private let captured: [UInt8] = [0xFF, 0x04, 0x00, 0x02, 0x00, 0x0A, 0x83, 0x07, 0x00, 0x5A]
+
+    func testValidPacket() {
+        var parser = PacketParser()
+        let events = parser.append(captured, characteristicUUID: "1102")
+        XCTAssertEqual(events.count, 1)
+        guard case .packet(let packet) = events[0] else { return XCTFail("esperava pacote") }
+        XCTAssertEqual(packet.command, 0x8307)
+        XCTAssertEqual(packet.payload, [0x00, 0x5A]) // 90 decimal; componente não identificado
+    }
+
+    func testFragmentedPacket() {
+        var parser = PacketParser()
+        XCTAssertTrue(parser.append([0xFF], characteristicUUID: "1102").isEmpty)
+        XCTAssertTrue(parser.append([0x04, 0x00, 0x02], characteristicUUID: "1102").isEmpty)
+        XCTAssertEqual(parser.append([0x00, 0x0A, 0x83, 0x07, 0x00, 0x5A],
+                                     characteristicUUID: "1102").count, 1)
+    }
+
+    func testConcatenatedPackets() {
+        var parser = PacketParser()
+        XCTAssertEqual(parser.append(captured + captured, characteristicUUID: "1102").count, 2)
+    }
+
+    func testInvalidHeaderFirstByte() {
+        var parser = PacketParser()
+        let events = parser.append([0x01, 0x02, 0x03], characteristicUUID: "1102")
+        guard case .unknown = events[0] else { return XCTFail("esperava desconhecido") }
+    }
+
+    func testInvalidSecondByte() {
+        var parser = PacketParser()
+        let events = parser.append([0xFF, 0x05, 0x00, 0x00, 0x00, 0x0A, 0x83, 0x07],
+                                   characteristicUUID: "1102")
+        XCTAssertEqual(events.count, 1)
+        guard case .unknown(let bytes, let reason) = events[0] else { return XCTFail("não pode virar pacote") }
+        XCTAssertEqual(bytes.first, 0xFF)
+        XCTAssertTrue(reason.contains("segundo byte"))
+        XCTAssertTrue(parser.buffer.isEmpty)
+    }
+
+    func testInvalidThirdByte() {
+        var parser = PacketParser()
+        let events = parser.append([0xFF, 0x04, 0x01, 0x00, 0x00, 0x0A, 0x83, 0x07],
+                                   characteristicUUID: "1102")
+        guard case .unknown(_, let reason) = events[0] else { return XCTFail("não pode virar pacote") }
+        XCTAssertTrue(reason.contains("terceiro byte"))
+    }
+
+    func testInvalidHeaderThenValidPacketResyncs() {
+        var parser = PacketParser()
+        let events = parser.append([0xFF, 0x09, 0x09] + captured, characteristicUUID: "1102")
+        XCTAssertEqual(events.count, 2)
+        guard case .unknown = events[0], case .packet = events[1] else {
+            return XCTFail("esperava desconhecido + pacote válido")
+        }
+    }
+
+    func testPayloadSmallerThanDeclaredWaits() {
+        var parser = PacketParser()
+        // Declara 4 bytes de payload, entrega 1: incompleto, fica no buffer.
+        let events = parser.append([0xFF, 0x04, 0x00, 0x04, 0x00, 0x0A, 0x83, 0x07, 0x00],
+                                   characteristicUUID: "1102")
+        XCTAssertTrue(events.isEmpty)
+        XCTAssertEqual(parser.buffer.count, 9)
+    }
+
+    func testPayloadLargerThanDeclaredExtraBytesAreNotSwallowed() {
+        var parser = PacketParser()
+        // Declara 0 de payload; bytes extras viram desconhecidos, não somem.
+        let events = parser.append([0xFF, 0x04, 0x00, 0x00, 0x00, 0x0A, 0x83, 0x06, 0xAA, 0xBB],
+                                   characteristicUUID: "1102")
+        XCTAssertEqual(events.count, 2)
+        guard case .packet(let packet) = events[0] else { return XCTFail("esperava pacote") }
+        XCTAssertTrue(packet.payload.isEmpty)
+        guard case .unknown(let bytes, _) = events[1] else { return XCTFail("extras devem ser desconhecidos") }
+        XCTAssertEqual(bytes, [0xAA, 0xBB])
+    }
+
+    func testIncompletePacketStaysBuffered() {
+        var parser = PacketParser()
+        XCTAssertTrue(parser.append([0xFF, 0x04, 0x00, 0x02, 0x00],
+                                     characteristicUUID: "1102").isEmpty)
+        XCTAssertEqual(parser.buffer.count, 5)
+    }
+
+    func testBufferLimit() {
+        var parser = PacketParser()
+        let events = parser.append(Array(repeating: 0xFF, count: 600), characteristicUUID: "1102")
+        guard case .unknown = events[0] else { return XCTFail("esperava descarte por limite") }
+        XCTAssertTrue(parser.buffer.isEmpty)
+    }
+
+    func testUnknownDataPreserved() {
+        var parser = PacketParser()
+        let events = parser.append([0x10, 0x20, 0x30], characteristicUUID: "1102")
+        guard case .unknown(let bytes, _) = events[0] else { return XCTFail("esperava desconhecido") }
+        XCTAssertEqual(bytes, [0x10, 0x20, 0x30])
+    }
+}
+
+final class DiagnosticQueueTests: XCTestCase {
+    private let writeUUID = "00001101-D102-11E1-9B23-00025B00A5A5"
+    private let notifyUUID = "00001102-D102-11E1-9B23-00025B00A5A5"
+    private func item(_ spec: String, _ get: UInt16) -> DiagnosticQueue.Item {
+        DiagnosticQueue.Item(id: UUID(), specID: spec, getCommand: get,
+                             data: PeatsProtocol.frame(command: get))
+    }
+
+    func testNormalFlowWriteThenReply() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0307)
+        queue.enqueue(a)
+        XCTAssertEqual(queue.startNext(), a)
+        XCTAssertEqual(queue.phase, .writing(itemID: a.id))
+        // Resposta antes da escrita confirmada NÃO conclui.
+        XCTAssertNil(queue.handleReply(command: 0x8307, vendor: 0x000A, characteristicUUID: notifyUUID, expectedCharacteristicUUID: notifyUUID))
+        let result = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                               expectedCharacteristicUUID: writeUUID,
+                                               errorMessage: nil)
+        XCTAssertEqual(result, .accepted(item: a))
+        XCTAssertEqual(queue.phase, .awaitingReply(itemID: a.id))
+        XCTAssertEqual(queue.handleReply(command: 0x8307, vendor: 0x000A, characteristicUUID: notifyUUID, expectedCharacteristicUUID: notifyUUID), a)
+        XCTAssertTrue(queue.isIdle)
+    }
+
+    func testWriteErrorFreesQueue() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306); let b = item("b", 0x0307)
+        queue.enqueue(a); queue.enqueue(b)
+        _ = queue.startNext()
+        let result = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                               expectedCharacteristicUUID: writeUUID,
+                                               errorMessage: "falha")
+        XCTAssertEqual(result, .failed(item: a, message: "falha"))
+        XCTAssertEqual(queue.startNext(), b)
+    }
+
+    func testReplyTimeoutOnlyAfterWriteConfirmed() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        XCTAssertNil(queue.replyTimedOut()) // ainda escrevendo: timeout de resposta não se aplica
+        _ = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                      expectedCharacteristicUUID: writeUUID, errorMessage: nil)
+        XCTAssertEqual(queue.replyTimedOut(), a)
+        XCTAssertTrue(queue.isIdle)
+    }
+
+    func testOutOfOrderReplyIgnored() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        _ = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                      expectedCharacteristicUUID: writeUUID, errorMessage: nil)
+        XCTAssertNil(queue.handleReply(command: 0x8307, vendor: 0x000A, characteristicUUID: notifyUUID, expectedCharacteristicUUID: notifyUUID)) // esperava 8306
+        XCTAssertEqual(queue.phase, .awaitingReply(itemID: a.id))
+    }
+
+    func testDisconnectDuringWriteAndLateCallbackIgnored() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306); let b = item("b", 0x0307)
+        queue.enqueue(a); _ = queue.startNext()
+        queue.cancelAll() // desconexão durante envio
+        XCTAssertTrue(queue.isIdle)
+        queue.enqueue(b)
+        XCTAssertEqual(queue.startNext(), b)
+        // Callback atrasado da operação cancelada não conclui o item novo.
+        let late = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                             expectedCharacteristicUUID: writeUUID,
+                                             errorMessage: nil)
+        XCTAssertEqual(late, .ignoredStale)
+        XCTAssertEqual(queue.phase, .writing(itemID: b.id))
+        // O callback real do item novo é aceito.
+        let real = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                             expectedCharacteristicUUID: writeUUID,
+                                             errorMessage: nil)
+        XCTAssertEqual(real, .accepted(item: b))
+    }
+
+    func testWriteTimeoutThenLateCallbackIgnored() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306); let b = item("b", 0x0307)
+        queue.enqueue(a); queue.enqueue(b)
+        _ = queue.startNext()
+        XCTAssertEqual(queue.writeTimedOut(), a)
+        XCTAssertEqual(queue.startNext(), b)
+        XCTAssertEqual(queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                                 expectedCharacteristicUUID: writeUUID,
+                                                 errorMessage: nil),
+                       .ignoredStale)
+        XCTAssertEqual(queue.phase, .writing(itemID: b.id))
+    }
+
+    func testCallbackWrongCharacteristicIgnored() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        let result = queue.handleWriteCallback(characteristicUUID: "FF15",
+                                               expectedCharacteristicUUID: writeUUID,
+                                               errorMessage: nil)
+        XCTAssertEqual(result, .ignoredWrongCharacteristic)
+        XCTAssertEqual(queue.phase, .writing(itemID: a.id))
+    }
+
+    func testNextOnlyAfterPreviousConcludes() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306); let b = item("b", 0x0307)
+        queue.enqueue(a); queue.enqueue(b)
+        XCTAssertEqual(queue.startNext(), a)
+        XCTAssertNil(queue.startNext())
+        _ = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                      expectedCharacteristicUUID: writeUUID, errorMessage: nil)
+        XCTAssertNil(queue.startNext()) // aguardando resposta ainda é ocupação
+        _ = queue.handleReply(command: 0x8306, vendor: 0x000A, characteristicUUID: notifyUUID, expectedCharacteristicUUID: notifyUUID)
+        XCTAssertEqual(queue.startNext(), b)
+    }
+
+    func testCancelWhileAwaitingReply() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        _ = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                      expectedCharacteristicUUID: writeUUID, errorMessage: nil)
+        queue.cancelAll()
+        XCTAssertTrue(queue.isIdle)
+        XCTAssertNil(queue.handleReply(command: 0x8306, vendor: 0x000A, characteristicUUID: notifyUUID, expectedCharacteristicUUID: notifyUUID))
+    }
+
+    func testReconnectWithoutOldCallbackAcceptsLegitConfirmation() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        _ = queue.writeTimedOut() // callback antigo esperado, mas nunca chega
+        XCTAssertEqual(queue.expectedStaleCallbacks, 1)
+        // Desconecta e reconecta: nova sessão limpa a expectativa.
+        queue.beginNewSession()
+        XCTAssertEqual(queue.expectedStaleCallbacks, 0)
+        let b = item("b", 0x0307)
+        queue.enqueue(b); _ = queue.startNext()
+        let legit = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                              expectedCharacteristicUUID: writeUUID,
+                                              errorMessage: nil)
+        XCTAssertEqual(legit, .accepted(item: b))
+    }
+
+    func testDisconnectCancelDoesNotExpectStaleCallback() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        queue.cancelAll(disconnected: true)
+        XCTAssertEqual(queue.expectedStaleCallbacks, 0)
+        let b = item("b", 0x0307)
+        queue.enqueue(b); _ = queue.startNext()
+        XCTAssertEqual(queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                                 expectedCharacteristicUUID: writeUUID,
+                                                 errorMessage: nil),
+                       .accepted(item: b))
+    }
+
+    func testReplyWrongVendorIgnored() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        _ = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                      expectedCharacteristicUUID: writeUUID, errorMessage: nil)
+        XCTAssertNil(queue.handleReply(command: 0x8306, vendor: 0x001D,
+                                       characteristicUUID: notifyUUID,
+                                       expectedCharacteristicUUID: notifyUUID))
+        XCTAssertEqual(queue.phase, .awaitingReply(itemID: a.id))
+    }
+
+    func testReplyWrongCharacteristicIgnored() {
+        var queue = DiagnosticQueue()
+        let a = item("a", 0x0306)
+        queue.enqueue(a); _ = queue.startNext()
+        _ = queue.handleWriteCallback(characteristicUUID: writeUUID,
+                                      expectedCharacteristicUUID: writeUUID, errorMessage: nil)
+        XCTAssertNil(queue.handleReply(command: 0x8306, vendor: 0x000A,
+                                       characteristicUUID: "FF14",
+                                       expectedCharacteristicUUID: notifyUUID))
+        XCTAssertEqual(queue.phase, .awaitingReply(itemID: a.id))
+    }
+}
+
+final class SafetyTests: XCTestCase {
+    func testBlockedCommandsHaveNoDiagnosticPath() {
+        let ids = CommandRegistry.diagnosticGets.map(\.id)
+        XCTAssertFalse(ids.contains("find-left"))
+        XCTAssertFalse(ids.contains("find-right"))
+        XCTAssertFalse(ids.contains("eq"))
+        for spec in CommandRegistry.all where spec.setCommand != nil {
+            XCTAssertEqual(spec.status, .blocked, spec.id)
+        }
+    }
+
+    func testEQClamp() {
+        let clamped = EQModel.clamped([99, -99])
+        XCTAssertEqual(clamped[0], 6)
+        XCTAssertEqual(clamped[1], -6)
+        XCTAssertEqual(clamped.count, EQModel.bands.count)
+    }
+
+    func testFrameBuilder() {
+        XCTAssertEqual(PeatsProtocol.hex(PeatsProtocol.frame(command: 0x0307)),
+                       "FF 04 00 00 00 0A 03 07")
+    }
+}
