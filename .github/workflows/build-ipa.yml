@@ -1,0 +1,58 @@
+name: Build IPA (sem assinatura) + testes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Gerar projeto Xcode
+        run: xcodegen generate
+
+      - name: Testes unitários (simulador)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project MeuC30.xcodeproj \
+            -scheme MeuC30 \
+            -destination 'platform=iOS Simulator,name=iPhone 15' \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee test.log
+
+      - name: Compilar para iPhone (sem assinatura)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MeuC30.xcodeproj \
+            -scheme MeuC30 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build.log
+
+      - name: Empacotar IPA sem assinatura
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/MeuC30.app Payload/
+          zip -r MeuC30-unsigned.ipa Payload
+
+      - name: Publicar artefatos e logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeuC30-unsigned-ipa-e-logs
+          path: |
+            MeuC30-unsigned.ipa
+            build.log
+            test.log
+          if-no-files-found: ignore
