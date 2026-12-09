@@ -1,9 +1,9 @@
-# Meu C30 v0.2.2 — diagnóstico seguro para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.2.3 — diagnóstico seguro para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
-A v0.2.2 é uma **versão de validação**: ela conecta, descobre serviços,
+A v0.2.3 é uma **versão de validação**: ela conecta, descobre serviços,
 confirma o notify e executa **leituras de diagnóstico somente-leitura** a
 pedido do usuário, registrando TX/RX com horário em milissegundos. Nenhum
 comando de alteração (ANC, EQ, jogo, multipoint, toque, filme, volume de
