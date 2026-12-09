@@ -38,12 +38,16 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            STRIP_INSTALLED_PRODUCT=YES \
+            COPY_PHASE_STRIP=YES \
+            DEPLOYMENT_POSTPROCESSING=YES \
             build 2>&1 | tee build.log
 
       - name: Empacotar IPA sem assinatura
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/MeuC30.app Payload/
+          xcrun strip -x Payload/MeuC30.app/MeuC30
           zip -r MeuC30-unsigned.ipa Payload
 
       - name: Publicar artefatos e logs
