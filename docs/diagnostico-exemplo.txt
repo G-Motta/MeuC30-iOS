@@ -1,0 +1,11 @@
+Meu C30 — diagnóstico de exemplo (dado real capturado)
+Origem: scan do usuário no nRF Connect, 2026-12-09
+
+Serviços observados: 1800, 1801, 00001100-D102-11E1-9B23-00025B00A5A5, FF12
+Características: 1101 (Read, Write), 1102 (Read, Notify, CCCD),
+FF14 (Notify, CCCD), FF15 (Read, Write Without Response)
+
+[RX] FF 04 00 02 00 0A 83 07 00 5A
+Interpretação permitida: pacote no formato observado, vendor 000A,
+comando 8307, payload 00 5A (último byte = 90 decimal).
+Componente (esquerdo/direito/estojo/outro): NÃO identificado.
