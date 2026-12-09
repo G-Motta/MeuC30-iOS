@@ -1,0 +1,69 @@
+# Meu C30 v0.2.2 — diagnóstico seguro para o SOUNDPEATS C30 (iOS)
+
+App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
+login, cadastro, anúncios, analytics ou internet.
+
+A v0.2.2 é uma **versão de validação**: ela conecta, descobre serviços,
+confirma o notify e executa **leituras de diagnóstico somente-leitura** a
+pedido do usuário, registrando TX/RX com horário em milissegundos. Nenhum
+comando de alteração (ANC, EQ, jogo, multipoint, toque, filme, volume de
+avisos, encontrar fone) é enviado: esses controles aparecem bloqueados até
+haver captura do app oficial + teste neste aparelho. É melhor um botão
+claramente desabilitado do que um que finge funcionar.
+
+## Confirmado / hipótese / bloqueado
+
+- **Confirmado por captura:** nome BLE `SP1076A`; serviços 1800, 1801,
+  `00001100-D102-11E1-9B23-00025B00A5A5`, `FF12`; 1101 (Read/Write),
+  1102 (Read/Notify), FF14 (Notify), FF15 (Read/WriteWithoutResponse);
+  pacote `FF 04 00 02 00 0A 83 07 00 5A` (valor 90, componente não
+  identificado).
+- **Hipótese:** significado dos comandos de leitura e das respostas.
+- **Bloqueado:** toda alteração de estado; escrita/notify em FF12/FF14/FF15;
+  atualização de firmware; reset de fábrica.
+
+Detalhes em `docs/AUDITORIA.md` e no registro de comandos
+`MeuC30/Protocol/CommandRegistry.swift`.
+
+## Estrutura
+
+```
+MeuC30/App/         entrada e estado local
+MeuC30/Bluetooth/   constantes, fila de escrita, BLEManager
+MeuC30/Protocol/    frame/parser, registro de comandos, logger
+MeuC30/Features/    estados de validação e modelo de EQ local
+MeuC30/Views/       Início, ANC, EQ, Controles, Diagnóstico
+Tests/              testes unitários (parser, fila, EQ, bloqueios)
+tools/              validador Python (não prova aceitação pelo fone)
+docs/               auditoria e roteiro de teste no aparelho
+```
+
+## Compilar e instalar (sem Mac)
+
+1. Suba esta pasta num repositório **privado** do GitHub.
+2. Em **Actions**, rode o workflow: ele gera o projeto com XcodeGen, roda os
+   testes unitários no simulador, compila para iPhone e guarda logs + IPA.
+3. O IPA gerado é **sem assinatura** e não instala direto: assine com seu
+   Apple ID gratuito via AltStore (Windows) ou SideStore (iPhone). Assinatura
+   gratuita vale 7 dias, até 3 apps. Com Mac/Xcode, use seu Personal Team.
+4. Não coloque certificados nem segredos no repositório.
+
+## Uso
+
+1. Feche o app oficial (só um app segura o canal por vez).
+2. **Procurar meu fone** → conecte no candidato `SP1076A`.
+3. Confira "notify confirmado" e a lista de serviços em Diagnóstico.
+4. Toque em **Executar leituras de diagnóstico** e compare com o app
+   oficial seguindo `docs/TESTE-NO-C30.md`.
+5. Exporte o TXT do log e envie para análise antes de liberar qualquer
+   controle.
+
+## Validação local
+
+`python3 tools/validate_protocol.py` confere frame/parser contra o pacote
+capturado. Isso não prova que o C30 aceita os comandos. Teste unitário,
+teste de captura e teste real no hardware são coisas diferentes.
+
+Correções da v0.2.2: `docs/CORRECOES_V0.2.1.md`. Parser/fila: `docs/PROTOCOLO_E_FILA.md`.
+
+Correções da v0.2.2: `docs/CORRECOES_V0.2.2.md`.

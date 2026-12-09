@@ -1,0 +1,53 @@
+name: MeuC30
+options:
+  bundleIdPrefix: com.gabriel
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  MeuC30:
+    type: application
+    platform: iOS
+    sources:
+      - MeuC30
+    info:
+      path: MeuC30/Info.plist
+      properties:
+        CFBundleDisplayName: Meu C30
+        NSBluetoothAlwaysUsageDescription: O Meu C30 usa Bluetooth para diagnosticar e controlar seus fones SOUNDPEATS C30.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UILaunchStoryboardName: ""
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.meuc30
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.9"
+        MARKETING_VERSION: "0.2.2"
+        CURRENT_PROJECT_VERSION: "4"
+  MeuC30Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: MeuC30
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.meuc30.tests
+        SWIFT_VERSION: "5.9"
+schemes:
+  MeuC30:
+    build:
+      targets:
+        MeuC30: all
+        MeuC30Tests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MeuC30Tests
+    archive:
+      config: Release
