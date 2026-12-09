@@ -24,7 +24,7 @@ enum ConnectionState: Equatable {
     }
 }
 
-/// Gerencia BLE e o estado OBSERVADO do fone. Na v0.2.2 ele só envia leituras
+/// Gerencia BLE e o estado OBSERVADO do fone. Na v0.2.3 ele só envia leituras
 /// de diagnóstico (GET) a pedido explícito do usuário. Não existe método de
 /// alteração de estado: comandos SET/EQ/encontrar estão bloqueados.
 final class BLEManager: NSObject, ObservableObject {
@@ -248,8 +248,34 @@ extension BLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         bluetoothState = central.state
         logger.log("INFO", "Estado Bluetooth: \(central.state.rawValue)")
-        if central.state != .poweredOn, case .scanning = connectionState {
-            stopScan()
+        guard central.state != .poweredOn else { return }
+        // Bluetooth indisponível: invalida imediatamente qualquer estado de
+        // conexão (inclusive ready), cancela o trabalho pendente e descarta
+        // a referência ao periférico para callbacks antigos não alterarem
+        // uma sessão futura. Sem reconexão automática.
+        scanTimer?.cancel()
+        connectTimer?.cancel()
+        cancelPendingWork(reason: "Bluetooth indisponível")
+        notifyEnabled = false
+        writeCharacteristic = nil
+        peripheral = nil
+        parser.reset()
+        devices.removeAll()
+        switch central.state {
+        case .poweredOff:
+            connectionState = .failed("Bluetooth desligado")
+        case .unauthorized:
+            connectionState = .failed("sem permissão de Bluetooth")
+        case .unsupported:
+            connectionState = .failed("Bluetooth não suportado neste aparelho")
+        case .resetting:
+            connectionState = .failed("Bluetooth reiniciando; tente de novo")
+        case .unknown:
+            connectionState = .idle
+        case .poweredOn:
+            break
+        @unknown default:
+            connectionState = .failed("Bluetooth indisponível")
         }
     }
 
@@ -281,6 +307,7 @@ extension BLEManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard peripheral === self.peripheral else { return }
         connectTimer?.cancel()
         // Nova conexão, nova sessão da fila: nenhum callback atrasado da
         // conexão anterior pode ser confundido com confirmação legítima.
@@ -292,6 +319,7 @@ extension BLEManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         cancelPendingWork(reason: "desconexão")
         notifyEnabled = false
         writeCharacteristic = nil
@@ -301,6 +329,7 @@ extension BLEManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         connectTimer?.cancel()
         connectionState = .failed("não foi possível conectar; feche o app oficial e tente de novo")
         logger.log("ERRO", "Falha ao conectar: \(error?.localizedDescription ?? "?")")
@@ -311,6 +340,7 @@ extension BLEManager: CBCentralManagerDelegate {
 
 extension BLEManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard peripheral === self.peripheral else { return }
         if let error {
             connectionState = .failed("erro ao descobrir serviços")
             logger.log("ERRO", "Descoberta de serviços: \(error.localizedDescription)")
@@ -326,6 +356,7 @@ extension BLEManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         let characteristics = service.characteristics ?? []
         let info = DiscoveredServiceInfo(
             id: service.uuid.uuidString,
@@ -354,6 +385,7 @@ extension BLEManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         guard characteristic.uuid == BLEConstants.notifyCharacteristic else { return }
         if let error {
             notifyEnabled = false
@@ -369,6 +401,7 @@ extension BLEManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         if let error {
             logger.log("ERRO", "Leitura/notificação: \(error.localizedDescription)",
                        characteristicUUID: characteristic.uuid.uuidString)
@@ -387,6 +420,7 @@ extension BLEManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         let result = queue.handleWriteCallback(
             characteristicUUID: characteristic.uuid.uuidString,
             expectedCharacteristicUUID: BLEConstants.writeCharacteristic.uuidString,
