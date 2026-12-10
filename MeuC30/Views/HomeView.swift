@@ -259,10 +259,10 @@ struct ANCView: View {
                     }
                 }
                 Text("Código destacado = cena ativa na resposta 8324.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if let label = ble.ancSceneSendState.label {
                     Text(label).font(.footnote)
                 }
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
