@@ -107,6 +107,11 @@ struct StartView: View {
             }
             .navigationBarHidden(true)
             .nScreen()
+            // Fundo preto fixo sob a barra de status: o conteúdo rolável
+            // não passa mais por trás da hora/Wi-Fi/bateria.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 0).background(NColor.black)
+            }
         }
     }
 
@@ -559,7 +564,8 @@ struct EqualizerView: View {
             Spacer()
             Text("+6").font(NFont.mono(10)).foregroundStyle(NColor.windowGrey)
         }
-        .padding(.horizontal, 52)
+        .padding(.leading, 64)
+        .padding(.trailing, 52)
     }
 
     private var eqActions: some View {
@@ -605,14 +611,14 @@ struct ActiveBandHeader: View {
     var body: some View {
         let formatted: String = EQModel.formattedDB(valueDB)
         HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
-            Text(band.label)
+            Text(band.displayLabel)
                 .font(NFont.mono(15, weight: .bold))
                 .foregroundStyle(NColor.windowGrey)
             Text(formatted)
                 .font(NFont.mono(32, weight: .bold))
             Spacer()
         }
-        .accessibilityLabel("Band \(band.label), \(formatted)")
+        .accessibilityLabel("Band \(band.displayLabel), \(formatted)")
     }
 }
 
@@ -629,10 +635,11 @@ struct EQBandRow: View {
             : NFont.mono(12)
         let background: Color = isActive ? NColor.faint : Color.clear
         HStack(spacing: NSpace.sm) {
-            Text(band.label)
+            Text(band.displayLabel)
                 .font(labelFont)
                 .foregroundStyle(isActive ? NColor.white : NColor.windowGrey)
-                .frame(width: 44, alignment: .trailing)
+                .lineLimit(1)
+                .frame(width: 56, alignment: .trailing)
             VStack(spacing: 0) {
                 slider
                 EQTickMarks()
@@ -646,17 +653,79 @@ struct EQBandRow: View {
     }
 
     private var slider: some View {
-        let binding = Binding<Double>(
-            get: { value },
-            set: { onChange($0) }
-        )
-        return Slider(
-            value: binding,
-            in: EQModel.offsetRange,
+        CenteredSlider(
+            value: value,
+            range: EQModel.offsetRange,
             step: EQModel.stepDB,
-            onEditingChanged: onEditing
+            onChange: onChange,
+            onEditing: onEditing
         )
-        .tint(NColor.white)
+    }
+}
+
+/// Slider que preenche a partir do zero (centro) até a bolinha,
+/// em vez de preencher da esquerda. O valor bruto vai para
+/// `onChange`; quem chama quantiza (EQModel.snapped) e dá o haptic.
+struct CenteredSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+    let onEditing: (Bool) -> Void
+
+    @State private var isDragging = false
+    private let knob: CGFloat = 28
+    private let track: CGFloat = 4
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let usable = max(w - knob, 1)
+            let span = range.upperBound - range.lowerBound
+            let fraction = (value - range.lowerBound) / span
+            let x = knob / 2 + CGFloat(fraction) * usable
+            let mid = w / 2
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(NColor.windowGrey.opacity(0.3))
+                    .frame(height: track)
+                Rectangle()
+                    .fill(NColor.white)
+                    .frame(width: abs(x - mid), height: track)
+                    .offset(x: min(x, mid))
+                Circle()
+                    .fill(NColor.white)
+                    .frame(width: knob, height: knob)
+                    .offset(x: x - knob / 2)
+            }
+            .frame(height: knob)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        if !isDragging {
+                            isDragging = true
+                            onEditing(true)
+                        }
+                        let p = min(max((g.location.x - knob / 2) / usable, 0), 1)
+                        onChange(range.lowerBound + Double(p) * span)
+                    }
+                    .onEnded { _ in
+                        isDragging = false
+                        onEditing(false)
+                    }
+            )
+        }
+        .frame(height: knob)
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue(EQModel.formattedDB(value))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onChange(value + step)
+            case .decrement: onChange(value - step)
+            @unknown default: break
+            }
+        }
     }
 }
 

@@ -19,6 +19,15 @@ struct EQBand: Identifiable {
         if khz == khz.rounded() { return "\(Int(khz))K" }
         return String(format: "%.1fK", khz)
     }
+
+    /// Rótulo só para exibição, com unidade ("160 Hz", "1.8 kHz").
+    /// `label` continua sem unidade (usado em testes e mensagens).
+    var displayLabel: String {
+        guard hz >= 1000 else { return "\(hz) Hz" }
+        let khz = Double(hz) / 1000
+        if khz == khz.rounded() { return "\(Int(khz)) kHz" }
+        return String(format: "%.1f kHz", khz)
+    }
 }
 
 /// Uma banda de uma curva oficial: frequência, Q e ganho absolutos.

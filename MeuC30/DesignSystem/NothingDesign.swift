@@ -146,8 +146,9 @@ struct NChip: View {
             Text(title)
                 .font(NFont.mono(13, weight: isSelected ? .bold : .regular))
                 .foregroundStyle(foreground)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.9)
                 .frame(maxWidth: expanded ? .infinity : nil,
                        minHeight: expanded ? 48 : nil)
                 .padding(.horizontal, NSpace.sm)

@@ -1,5 +1,14 @@
 # Histórico de alterações
 
+## v0.5.1 — 2026-12-10 (SoundPEATS+, build 16)
+- Ajustes de UI enviados pelo Gabriel, aplicados como enviados:
+  fundo preto fixo sob a barra de status (`safeAreaInset`);
+  rótulos do EQ com unidade (Hz/kHz, `displayLabel`); slider
+  customizado `CenteredSlider` preenchendo a partir do centro
+  (zero); `NChip` com até 2 linhas.
+- Sem alteração de BLE/protocolo/comandos. Detalhes em
+  docs/V0.5.1.md.
+
 ## v0.5.0 — 2026-12-10 (SoundPEATS+, build 15)
 - Nome exibido **SoundPEATS+** e ícone novo (variante preta da
   imagem do Gabriel, recorte fiel 1024); Bundle ID preservado.
