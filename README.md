@@ -12,8 +12,9 @@ avisos e cenas ANC**. Encontrar fones, modo filme, modo jogo e
 dois aparelhos foram removidos a pedido do usuário. O
 diagnóstico (leituras manuais e log TX/RX) fica escondido em
 Controls. Tela inicial com foto dos fones, bateria colorida por
-faixa e modelo C30 somente após conexão confirmada. ANC/EQ/
-Controls em página única com seletor; SCENE só no modo ANC.
+faixa e modelo C30 somente após conexão confirmada. Página
+única rolável estilo oficial, Equalizer expansível; SCENE só
+no modo ANC.
 Detalhes da v0.5.0 em `docs/V0.5.0.md` (v0.4.0 em
 `docs/V0.4.0_FINAL.md`).
 

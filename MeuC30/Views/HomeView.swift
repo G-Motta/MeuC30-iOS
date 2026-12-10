@@ -8,67 +8,15 @@ import UIKit
 // EqualizerView). Manter cada subview curta e com tipos explícitos onde
 // houver condicional de cor/fonte.
 
+/// Página única rolável estilo oficial (v0.5.0, correção do
+/// Gabriel): topo com modelo, fones, bateria, modos, Equalizer
+/// expansível e controles na mesma rolagem. Sem abas e sem
+/// seletor. Itens fora do projeto (dual-device, game, fit test,
+/// find, drainage, movie, user guide, firmware update, reset)
+/// não existem aqui.
 struct HomeView: View {
     var body: some View {
-        TabView {
-            StartView()
-                .tabItem { Label("Home", systemImage: "house") }
-            DeviceView()
-                .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
-        }
-        .toolbarBackground(NColor.black, for: .tabBar)
-        .toolbarColorScheme(.dark, for: .tabBar)
-    }
-}
-
-/// Página única do fone (v0.5.0): seletor ANC | EQ | Controls no
-/// topo trocando o conteúdo, sem abas separadas. Trocar de seção
-/// não envia comando BLE; bindings/funções preservados.
-struct DeviceView: View {
-    private enum Section: String, CaseIterable {
-        case anc = "ANC"
-        case eq = "EQ"
-        case controls = "Controls"
-    }
-
-    @State private var section: Section = .anc
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: NSpace.xl) {
-                    ScreenHeader(title: "SoundPEATS+")
-                    selector
-                    content
-                }
-                .padding(.horizontal, NSpace.margin)
-                .padding(.vertical, NSpace.xl)
-                .animation(.easeInOut(duration: 0.25), value: section)
-            }
-            .navigationBarHidden(true)
-            .nScreen()
-        }
-    }
-
-    private var selector: some View {
-        HStack(spacing: NSpace.sm) {
-            ForEach(Section.allCases, id: \.rawValue) { item in
-                NChip(title: item.rawValue,
-                      isSelected: section == item,
-                      expanded: true) {
-                    section = item
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch section {
-        case .anc: ANCView()
-        case .eq: EqualizerView()
-        case .controls: ControlsView()
-        }
+        StartView()
     }
 }
 
@@ -137,6 +85,7 @@ func controlStatusText(_ state: ControlSendState) -> String? {
 
 struct StartView: View {
     @EnvironmentObject private var ble: BLEManager
+    @State private var eqExpanded = false
 
     var body: some View {
         NavigationStack {
@@ -148,6 +97,9 @@ struct StartView: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                     connectionSection
+                    if !ble.isReady {
+                        diagnosticsLink
+                    }
                 }
                 .padding(.horizontal, NSpace.margin)
                 .padding(.vertical, NSpace.xl)
@@ -158,14 +110,65 @@ struct StartView: View {
         }
     }
 
-    /// Hero + bateria: só após conexão BLE real confirmada
-    /// (ready/notify). Desconectado, nada disto aparece — nenhum
-    /// valor antigo é exibido como atual (v0.5.0).
+    /// Conteúdo do fone na página única, só após conexão BLE real
+    /// confirmada (ready/notify): hero, bateria, modos (+SCENE só
+    /// no ANC), Equalizer expansível e controles. Desconectado,
+    /// nada disto aparece — nenhum valor antigo como atual.
     private var connectedContent: some View {
         VStack(alignment: .leading, spacing: NSpace.xl) {
             EarbudsHero()
             batterySection
+            ANCView()
+            equalizerItem
+            ControlsView()
         }
+    }
+
+    /// Equalizer como item da lista que expande na própria página
+    /// (como no oficial). Expandir/recolher não envia BLE.
+    private var equalizerItem: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    eqExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: NSpace.md) {
+                    Text("Equalizer").font(NFont.body(16))
+                    Spacer()
+                    Image(systemName: eqExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(NColor.windowGrey)
+                }
+                .padding(.vertical, NSpace.md)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if eqExpanded {
+                EqualizerView()
+                    .transition(.opacity)
+            }
+            NDivider()
+        }
+    }
+
+    private var diagnosticsLink: some View {
+        NavigationLink {
+            DiagnosticsView()
+        } label: {
+            HStack(spacing: NSpace.md) {
+                Text("DIAGNOSTICS")
+                    .font(NFont.label(12)).tracking(1.5)
+                    .foregroundStyle(NColor.windowGrey)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NColor.windowGrey)
+            }
+            .padding(.vertical, NSpace.md)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {
@@ -380,7 +383,7 @@ struct ANCView: View {
         VStack(alignment: .leading, spacing: NSpace.md) {
             NSectionLabel(text: "Mode")
             HStack(spacing: NSpace.sm) {
-                ForEach([ANCMode.anc, .normal, .transparency], id: \.rawValue) { mode in
+                ForEach([ANCMode.normal, .transparency, .anc], id: \.rawValue) { mode in
                     NChip(title: mode.label,
                           isSelected: mode == currentMode,
                           expanded: true) {
