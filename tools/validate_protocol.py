@@ -223,10 +223,10 @@ def _():
 
 # v0.2.5: SET de modo ANC. Valores 0/1/2 confirmados por diferencial no
 # hardware (2026-12-10); frame FF 04 00 [len] [vendor] [cmd] [payload].
-ANC_LABELS = {0: "Normal (confirmado)", 1: "ANC (confirmado)", 2: "Transparência (confirmado)"}
+ANC_LABELS = {0: "Normal (confirmed)", 1: "ANC (confirmed)", 2: "Transparency (confirmed)"}
 def anc_mode_label(payload):
     if len(payload) != 2: return None
-    return ANC_LABELS.get(payload[1], f"Código bruto {payload[1]:02X}")
+    return ANC_LABELS.get(payload[1], f"Raw code {payload[1]:02X}")
 
 @test("anc: frame SET 0311 para 0/1/2")
 def _():
@@ -235,10 +235,10 @@ def _():
     assert frame(0x000A, 0x0311, bytes([2])).hex().upper() == "FF040001000A031102"
 @test("anc: rotulos confirmados por diferencial")
 def _():
-    assert anc_mode_label(bytes([0,0])) == "Normal (confirmado)"
-    assert anc_mode_label(bytes([0,1])) == "ANC (confirmado)"
-    assert anc_mode_label(bytes([0,2])) == "Transparência (confirmado)"
-    assert "Código bruto 03" in anc_mode_label(bytes([0,3]))
+    assert anc_mode_label(bytes([0,0])) == "Normal (confirmed)"
+    assert anc_mode_label(bytes([0,1])) == "ANC (confirmed)"
+    assert anc_mode_label(bytes([0,2])) == "Transparency (confirmed)"
+    assert "Raw code 03" in anc_mode_label(bytes([0,3]))
     assert anc_mode_label(b"") is None
 # v0.2.6: frames de EQ 0E02 vendor 001D. Payload [9, indice, master
 # -4.5x60 s16BE, Hzx3 u16BE, (base+ajuste)x60 s16BE, Qx4096 truncado].
@@ -403,11 +403,10 @@ def scene_confirmed(payload, target):
     scenes = anc_scenes(payload)
     return bool(scenes) and any(code == target and active for code, active in scenes)
 
-@test("controles: frames toque/dois aparelhos/volume/cena")
+@test("controles: frames toque/volume/cena")
 def _():
     assert frame(0x000A, 0x0313, bytes([1])).hex().upper() == "FF040001000A031301"
     assert frame(0x000A, 0x0313, bytes([0])).hex().upper() == "FF040001000A031300"
-    assert frame(0x000A, 0x0315, bytes([1])).hex().upper() == "FF040001000A031501"
     assert frame(0x000A, 0x0320, bytes([45])).hex().upper() == "FF040001000A03202D"
     assert frame(0x000A, 0x0325, bytes([0x14])).hex().upper() == "FF040001000A032514"
 @test("controles: confirmacao so pelo valor alvo na releitura")

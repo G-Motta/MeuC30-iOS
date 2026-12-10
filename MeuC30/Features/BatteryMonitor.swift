@@ -38,9 +38,9 @@ enum BatteryComponent: CaseIterable, Equatable {
 
     var label: String {
         switch self {
-        case .left: return "Esquerdo"
-        case .right: return "Direito"
-        case .case_: return "Estojo"
+        case .left: return "Left"
+        case .right: return "Right"
+        case .case_: return "Case"
         }
     }
 

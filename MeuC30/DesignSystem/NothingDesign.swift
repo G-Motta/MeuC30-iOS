@@ -114,6 +114,8 @@ struct NButton: View {
             Text(title.uppercased())
                 .font(NFont.label(12))
                 .tracking(1.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(foreground)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, NSpace.md)
@@ -142,9 +144,11 @@ struct NChip: View {
             Text(title)
                 .font(NFont.mono(13, weight: isSelected ? .bold : .regular))
                 .foregroundStyle(foreground)
-                .frame(maxWidth: expanded ? .infinity : nil)
-                .padding(.horizontal, NSpace.md)
-                .padding(.vertical, NSpace.sm)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(maxWidth: expanded ? .infinity : nil,
+                       minHeight: expanded ? 48 : nil)
+                .padding(.horizontal, NSpace.sm)
                 .background(background)
                 .overlay(Rectangle().stroke(border, lineWidth: 1))
         }

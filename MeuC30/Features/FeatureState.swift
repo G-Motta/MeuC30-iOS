@@ -25,13 +25,13 @@ enum ActionState: Equatable {
 
     var label: String {
         switch self {
-        case .blocked: return "Bloqueado — não validado"
-        case .available: return "Disponível"
-        case .sending: return "Enviando…"
-        case .awaitingReply: return "Aguardando confirmação…"
-        case .confirmed: return "Confirmado pelo fone"
-        case .failed(let reason): return "Falhou: \(reason)"
-        case .unsupported: return "Não suportado"
+        case .blocked: return "Blocked — not validated"
+        case .available: return "Available"
+        case .sending: return "Sending…"
+        case .awaitingReply: return "Awaiting confirmation…"
+        case .confirmed: return "Confirmed by earbuds"
+        case .failed(let reason): return "Failed: \(reason)"
+        case .unsupported: return "Unsupported"
         }
     }
 }
@@ -46,11 +46,11 @@ enum ReadResult: Equatable {
 
     var label: String {
         switch self {
-        case .notRun: return "Não executada"
-        case .pending: return "Aguardando resposta…"
-        case .replied(let hex): return "Respondeu: \(hex)"
-        case .noReply: return "Sem resposta (timeout)"
-        case .writeError(let e): return "Erro de escrita: \(e)"
+        case .notRun: return "Not run"
+        case .pending: return "Awaiting reply…"
+        case .replied(let hex): return "Replied: \(hex)"
+        case .noReply: return "No reply (timeout)"
+        case .writeError(let e): return "Write error: \(e)"
         }
     }
 }

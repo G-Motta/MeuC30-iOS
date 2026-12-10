@@ -28,9 +28,9 @@ enum ReadOnlyState {
     static func ancModeLabel(payload: [UInt8]) -> String? {
         guard payload.count == 2 else { return nil }
         if let mode = ANCMode(rawValue: payload[1]) {
-            return "\(mode.label) (confirmado)"
+            return "\(mode.label) (confirmed)"
         }
-        return String(format: "Código bruto %02X (significado não confirmado)", payload[1])
+        return String(format: "Raw code %02X (meaning not confirmed)", payload[1])
     }
 
     /// 8312: valor 1 = desativar toque ligado, confirmado contra o app
@@ -38,10 +38,10 @@ enum ReadOnlyState {
     static func touchDisableLabel(payload: [UInt8]) -> String? {
         guard payload.count == 2 else { return nil }
         switch payload[1] {
-        case 1: return "Ligado (confirmado)"
-        case 0: return "Valor 0 (desligado ainda não capturado neste aparelho)"
+        case 1: return "On (confirmed)"
+        case 0: return "Value 0 (off not yet captured on this device)"
         default:
-            return String(format: "Código bruto %02X (significado não confirmado)", payload[1])
+            return String(format: "Raw code %02X (meaning not confirmed)", payload[1])
         }
     }
 

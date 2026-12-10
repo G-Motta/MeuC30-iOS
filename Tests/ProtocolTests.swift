@@ -292,18 +292,19 @@ final class SafetyTests: XCTestCase {
         let ids = CommandRegistry.diagnosticGets.map(\.id)
         XCTAssertFalse(ids.contains("eq"))
         // v0.2.8: encontrar fones e modo filme removidos do registro;
-        // ANC/EQ confirmados; toque/dois aparelhos/volume/cenas
+        // ANC/EQ confirmados; toque/volume/cenas
         // liberados para teste (SET documentado, releitura confirma);
         // ANC adaptativo sem SET (não inferido); jogo sem SET.
         let allIDs = CommandRegistry.all.map(\.id)
         XCTAssertFalse(allIDs.contains("find-left"))
         XCTAssertFalse(allIDs.contains("find-right"))
         XCTAssertFalse(allIDs.contains("movie"))
+        XCTAssertFalse(allIDs.contains("multipoint"))
         for spec in CommandRegistry.all where spec.setCommand != nil {
             switch spec.id {
             case "anc-mode", "eq":
                 XCTAssertEqual(spec.status, .confirmed, spec.id)
-            case "touch", "multipoint", "prompt-volume", "anc-level":
+            case "touch", "prompt-volume", "anc-level":
                 XCTAssertEqual(spec.status, .untested, spec.id)
             default:
                 XCTFail("SET inesperado no registro: \(spec.id)")
@@ -347,16 +348,16 @@ final class ReadOnlyStateTests: XCTestCase {
 
     func testANCModeLabelsConfirmedByDifferential() {
         // Diferencial via app oficial neste aparelho (2026-12-10).
-        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x00]), "Normal (confirmado)")
-        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x01]), "ANC (confirmado)")
-        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x02]), "Transparência (confirmado)")
-        XCTAssertTrue(ReadOnlyState.ancModeLabel(payload: [0x00, 0x03])?.contains("Código bruto 03") == true)
+        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x00]), "Normal (confirmed)")
+        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x01]), "ANC (confirmed)")
+        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x02]), "Transparency (confirmed)")
+        XCTAssertTrue(ReadOnlyState.ancModeLabel(payload: [0x00, 0x03])?.contains("Raw code 03") == true)
         XCTAssertNil(ReadOnlyState.ancModeLabel(payload: []))
     }
 
     func testTouchDisableOnConfirmed() {
-        XCTAssertEqual(ReadOnlyState.touchDisableLabel(payload: [0x00, 0x01]), "Ligado (confirmado)")
-        XCTAssertTrue(ReadOnlyState.touchDisableLabel(payload: [0x00, 0x00])?.contains("ainda não capturado") == true)
+        XCTAssertEqual(ReadOnlyState.touchDisableLabel(payload: [0x00, 0x01]), "On (confirmed)")
+        XCTAssertTrue(ReadOnlyState.touchDisableLabel(payload: [0x00, 0x00])?.contains("not yet captured") == true)
     }
 
     func testANCScenesRawCodesActiveHighlighted() {
@@ -383,11 +384,11 @@ final class EqualizerSnapTests: XCTestCase {
         XCTAssertEqual(EQModel.snapped(-99), -6.0)
     }
 
-    func testFormattedDBPtBR() {
-        XCTAssertEqual(EQModel.formattedDB(2.5), "+2,5 dB")
-        XCTAssertEqual(EQModel.formattedDB(0), "0,0 dB")
-        XCTAssertEqual(EQModel.formattedDB(-3), "-3,0 dB")
-        XCTAssertEqual(EQModel.formattedDB(2.26), "+2,5 dB") // formata já quantizado
+    func testFormattedDB() {
+        XCTAssertEqual(EQModel.formattedDB(2.5), "+2.5 dB")
+        XCTAssertEqual(EQModel.formattedDB(0), "0.0 dB")
+        XCTAssertEqual(EQModel.formattedDB(-3), "-3.0 dB")
+        XCTAssertEqual(EQModel.formattedDB(2.26), "+2.5 dB") // formata já quantizado
     }
 }
 
@@ -677,15 +678,11 @@ final class BatteryMonitorTests: XCTestCase {
 /// Controles liberados na v0.2.8: frames SET documentados e
 /// confirmação somente pela releitura.
 final class ControlsTests: XCTestCase {
-    func testTouchAndMultipointFrames() {
+    func testTouchDisableFrames() {
         XCTAssertEqual(PeatsProtocol.hex(ScalarControl.touchDisableFrame(on: true)),
                        "FF 04 00 01 00 0A 03 13 01")
         XCTAssertEqual(PeatsProtocol.hex(ScalarControl.touchDisableFrame(on: false)),
                        "FF 04 00 01 00 0A 03 13 00")
-        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.multipointFrame(on: true)),
-                       "FF 04 00 01 00 0A 03 15 01")
-        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.multipointFrame(on: false)),
-                       "FF 04 00 01 00 0A 03 15 00")
     }
 
     func testPromptVolumeFrameAndClamp() {

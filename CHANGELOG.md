@@ -1,5 +1,27 @@
 # Histórico de alterações
 
+## v0.3.2 — 2026-12-10 (Etapa 3 Nothing UI, final)
+- Hero na tela inicial: foto dos fones do Gabriel com fundo
+  recortado (PNG transparente, flood fill das bordas + feather,
+  sem halo branco), grande em destaque quando conectado com
+  brilho radial cinza sutil, menor/esmaecida desconectado;
+  bateria abaixo. Asset via .b64 + preGenCommand (como o ícone).
+- UI toda em inglês (Home/ANC/EQ/Controls, Connected, Battery
+  Left/Right/Case, Transparency, Indoor/Outdoor/Traffic/
+  Adaptive, Apply/Restore, Diagnostics); EQ com ponto decimal.
+  Log TX/RX segue em português.
+- Chips de modo com mesma altura/largura e texto em 1 linha
+  (lineLimit + minimumScaleFactor): corrige a quebra
+  "Transparência" da v0.3.1.
+- Controls redesenhada no padrão Nothing; diagnóstico escondido
+  em inglês. Dois aparelhos/multipoint removido por completo
+  (UI, envio, registro, testes, validador) a pedido do Gabriel.
+- Fontes: NDot/NType proprietárias NÃO embutidas (repo sem
+  licença, All Rights Reserved); mantidos sistema + mono.
+  Decisão documentada em docs/ETAPA3_NOTHING_UI.md.
+- Comandos restantes/confirmações intactos; Adaptativo segue
+  sem envio. Versão 0.3.2, build 13.
+
 ## v0.3.1 — 2026-12-10 (Etapa 2 Nothing UI)
 - Nome exibido do app: **Nothing X** (cabeçalho da tela principal
   e CFBundleDisplayName; bundle id mantido para instalar por cima).

@@ -8,12 +8,12 @@ struct DiagnosticsView: View {
     var body: some View {
             ScrollView {
                 VStack(spacing: 16) {
-                    Card(title: "Leituras de diagnóstico", icon: "stethoscope") {
-                        Text("Envia somente consultas (GET), uma por vez. Escrita confirmada pelo Bluetooth não é comando executado: o prazo de resposta só começa após essa confirmação.")
-                        Text("Fase atual: \(ble.diagnosticPhase)")
+                    Card(title: "Diagnostic reads", icon: "stethoscope") {
+                        Text("Sends read-only queries (GET), one at a time. A Bluetooth write confirmation is not command execution: the reply deadline only starts after that confirmation.")
+                        Text("Phase: \(ble.diagnosticPhase)")
                             .font(.footnote.bold())
                             .font(.footnote).foregroundStyle(NColor.windowGrey)
-                        Button(ble.isRunningDiagnostics ? "Executando…" : "Executar leituras") {
+                        Button(ble.isRunningDiagnostics ? "Running…" : "Run reads") {
                             ble.runDiagnosticReads()
                         }
                         .buttonStyle(.borderedProminent)
@@ -32,11 +32,11 @@ struct DiagnosticsView: View {
                         }
                     }
 
-                    Card(title: "Serviços e características", icon: "antenna.radiowaves.left.and.right") {
-                        Text("Notify em 1102: \(ble.notifyEnabled ? "habilitado e confirmado" : "não confirmado")")
+                    Card(title: "Services & characteristics", icon: "antenna.radiowaves.left.and.right") {
+                        Text("Notify on 1102: \(ble.notifyEnabled ? "enabled and confirmed" : "not confirmed")")
                             .font(.footnote)
                         if ble.servicesInfo.isEmpty {
-                            Text("Nenhum serviço descoberto ainda. Conecte no fone.")
+                            Text("No services discovered yet. Connect to the earbuds.")
                                 .font(.footnote).foregroundStyle(NColor.windowGrey)
                         }
                         ForEach(ble.servicesInfo) { service in
@@ -49,23 +49,23 @@ struct DiagnosticsView: View {
                                 }
                             }
                         }
-                        BlockedNote(text: "FF12 é tratado como desconhecido/protegido: o app nunca escreve nem assina notify nele.")
+                        BlockedNote(text: "FF12 is treated as unknown/protected: the app never writes to it or subscribes to its notify.")
                     }
 
-                    Card(title: "Log TX/RX", icon: "list.bullet.rectangle") {
+                    Card(title: "TX/RX log", icon: "list.bullet.rectangle") {
                         HStack(spacing: 8) {
-                            Button("Copiar log") {
+                            Button("Copy log") {
                                 UIPasteboard.general.string = ble.logger.exportText
                             }
                             .buttonStyle(.bordered)
-                            Button("Exportar TXT") { exportLog() }
+                            Button("Export TXT") { exportLog() }
                                 .buttonStyle(.bordered)
-                            Button("Limpar", role: .destructive) { ble.logger.clear() }
+                            Button("Clear", role: .destructive) { ble.logger.clear() }
                                 .buttonStyle(.bordered)
                         }
                         if let exportURL {
                             ShareLink(item: exportURL) {
-                                Label("Compartilhar TXT", systemImage: "square.and.arrow.up")
+                                Label("Share TXT", systemImage: "square.and.arrow.up")
                             }
                         }
                         ScrollView {
@@ -78,13 +78,13 @@ struct DiagnosticsView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Diagnóstico")
+            .navigationTitle("Diagnostics")
             .nScreen()
     }
 
     private func exportLog() {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MeuC30-diagnostico.txt")
+            .appendingPathComponent("NothingX-diagnostics.txt")
         try? ble.logger.exportText.write(to: url, atomically: true, encoding: .utf8)
         exportURL = url
     }

@@ -21,7 +21,7 @@ enum ANCMode: UInt8, CaseIterable, Equatable {
         switch self {
         case .normal: return "Normal"
         case .anc: return "ANC"
-        case .transparency: return "Transparência"
+        case .transparency: return "Transparency"
         }
     }
 

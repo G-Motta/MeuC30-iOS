@@ -7,7 +7,7 @@ final class AppState: ObservableObject {
     @Published var eqOffsets: [Double] {
         didSet { persistEQ() }
     }
-    @Published var eqPresetName: String = "Personalizado"
+    @Published var eqPresetName: String = "Custom"
     /// Há alterações locais desde o último preset/edição. Se a curva
     /// atual é a última enviada, a tela mostra isso pelo estado do
     /// BLEManager (eqSendState), não por esta flag.
@@ -33,7 +33,7 @@ final class AppState: ObservableObject {
     }
 
     func markEQEdited() {
-        eqPresetName = "Personalizado"
+        eqPresetName = "Custom"
         eqHasLocalChanges = true
     }
 

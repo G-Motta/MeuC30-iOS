@@ -1,13 +1,13 @@
 import Foundation
 
 /// Controles liberados na v0.2.8 (autorização explícita do usuário):
-/// desativar toque, dois aparelhos, volume dos avisos e cenas ANC.
+/// desativar toque, volume dos avisos e cenas ANC. Dois aparelhos
+/// (multipoint) removido na v0.3.2 a pedido do usuário.
 /// Formatos da tabela de comandos registrada no projeto (pesquisa
 /// aberta do protocolo, fatos apenas): SET de 1 byte, confirmação
 /// somente pela releitura do GET correspondente, nunca pela escrita.
 /// - Desativar toque: GET 0312 / SET 0313, 0 desligado, 1 ligado
 ///   (1 confirmado contra o app oficial neste aparelho).
-/// - Dois aparelhos: GET 0314 / SET 0315, 0 desligado, 1 ligado.
 /// - Volume dos avisos: GET 0319 / SET 0320, faixa 0–100
 ///   (leitura 45 capturada neste aparelho).
 /// - Cenas ANC: GET 0324 (pares código/ativo) / SET 0325 com o
@@ -22,10 +22,6 @@ enum ScalarControl {
 
     static func touchDisableFrame(on: Bool) -> Data {
         setFrame(command: 0x0313, value: on ? 1 : 0)
-    }
-
-    static func multipointFrame(on: Bool) -> Data {
-        setFrame(command: 0x0315, value: on ? 1 : 0)
     }
 
     static let promptVolumeRange = 0...100

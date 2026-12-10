@@ -12,13 +12,13 @@ struct HomeView: View {
     var body: some View {
         TabView {
             StartView()
-                .tabItem { Label("Início", systemImage: "house") }
+                .tabItem { Label("Home", systemImage: "house") }
             ANCView()
                 .tabItem { Label("ANC", systemImage: "ear") }
             EqualizerView()
                 .tabItem { Label("EQ", systemImage: "waveform") }
             ControlsView()
-                .tabItem { Label("Controles", systemImage: "slider.horizontal.3") }
+                .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
         }
         .toolbarBackground(NColor.black, for: .tabBar)
         .toolbarColorScheme(.dark, for: .tabBar)
@@ -74,15 +74,15 @@ struct ScreenHeader: View {
 
 /// Microcopy curta de envio; detalhe técnico só no diagnóstico.
 func sendStatusText(mode: ANCModeSendState, scene: ControlSendState) -> String? {
-    if mode.isInProgress || scene.isInProgress { return "Aplicando…" }
-    if case .failed = mode { return "Falhou" }
-    if case .failed = scene { return "Falhou" }
+    if mode.isInProgress || scene.isInProgress { return "Applying…" }
+    if case .failed = mode { return "Failed" }
+    if case .failed = scene { return "Failed" }
     return nil
 }
 
 func controlStatusText(_ state: ControlSendState) -> String? {
-    if state.isInProgress { return "Aplicando…" }
-    if case .failed = state { return "Falhou" }
+    if state.isInProgress { return "Applying…" }
+    if case .failed = state { return "Failed" }
     return nil
 }
 
@@ -96,8 +96,9 @@ struct StartView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: NSpace.xl) {
                     header
-                    connectionSection
+                    EarbudsHero(isReady: ble.isReady)
                     batterySection
+                    connectionSection
                 }
                 .padding(.horizontal, NSpace.margin)
                 .padding(.vertical, NSpace.xl)
@@ -139,18 +140,18 @@ struct StartView: View {
     /// Estado em microcopy curta; códigos/nomes técnicos só no diagnóstico.
     private var connectionText: String {
         switch ble.connectionState {
-        case .idle: return "Desconectado"
-        case .scanning: return "Procurando…"
+        case .idle: return "Disconnected"
+        case .scanning: return "Searching…"
         case .connecting, .discovering, .configuringNotifications:
-            return "Conectando…"
-        case .ready: return "Conectado"
-        case .failed: return "Falhou"
+            return "Connecting…"
+        case .ready: return "Connected"
+        case .failed: return "Failed"
         }
     }
 
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Conexão")
+            NSectionLabel(text: "Connection")
             firmwareRow
             connectionActions
             if !ble.isReady {
@@ -181,11 +182,11 @@ struct StartView: View {
     @ViewBuilder
     private var connectionActions: some View {
         if ble.isReady {
-            NButton(title: "Desconectar", destructive: true) { ble.disconnect() }
+            NButton(title: "Disconnect", destructive: true) { ble.disconnect() }
         } else if case .scanning = ble.connectionState {
-            NButton(title: "Cancelar procura") { ble.stopScan() }
+            NButton(title: "Cancel search") { ble.stopScan() }
         } else {
-            NButton(title: "Procurar meu fone", filled: true) { ble.startScan() }
+            NButton(title: "Find my earbuds", filled: true) { ble.startScan() }
         }
     }
 
@@ -198,13 +199,41 @@ struct StartView: View {
 
     private var batterySection: some View {
         VStack(alignment: .leading, spacing: NSpace.lg) {
-            NSectionLabel(text: "Bateria")
+            NSectionLabel(text: "Battery")
             BatteryRow(component: .left)
             BatteryRow(component: .right)
             BatteryRow(component: .case_)
-            NButton(title: "Atualizar bateria") { ble.refreshBattery() }
+            NButton(title: "Refresh battery") { ble.refreshBattery() }
                 .disabled(!ble.canRefreshBattery)
         }
+    }
+}
+
+
+/// Hero da tela inicial (Etapa 3): foto dos fones do Gabriel com
+/// fundo recortado (PNG transparente), grande e em destaque quando
+/// conectado, menor/esmaecida quando desconectado. Brilho radial
+/// cinza sutil atrás: o fone é preto sobre fundo preto.
+struct EarbudsHero: View {
+    let isReady: Bool
+
+    var body: some View {
+        ZStack {
+            RadialGradient(
+                colors: [NColor.white.opacity(isReady ? 0.16 : 0.07),
+                         Color.clear],
+                center: .center, startRadius: 10, endRadius: 200)
+            Image("EarbudsHero")
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: isReady ? 300 : 190)
+                .opacity(isReady ? 1 : 0.45)
+                .saturation(isReady ? 1 : 0.4)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: isReady ? 320 : 210)
+        .animation(.easeInOut(duration: 0.35), value: isReady)
+        .accessibilityHidden(true)
     }
 }
 
@@ -259,7 +288,7 @@ struct BatteryRow: View {
     }
 
     private var unavailableText: some View {
-        Text("INDISPONÍVEL")
+        Text("UNAVAILABLE")
             .font(NFont.label(11)).tracking(1.5)
             .foregroundStyle(NColor.windowGrey)
     }
@@ -267,11 +296,11 @@ struct BatteryRow: View {
     private func accessibilityText(_ reading: BatteryReading) -> String {
         switch reading.availability {
         case .confirmed:
-            return "\(component.label): \(reading.percent.map { "\($0) por cento" } ?? "indisponível")"
+            return "\(component.label): \(reading.percent.map { "\($0) percent" } ?? "unavailable")"
         case .stale:
-            return "\(component.label): última leitura \(reading.percent.map { "\($0) por cento" } ?? "indisponível")"
+            return "\(component.label): last reading \(reading.percent.map { "\($0) percent" } ?? "unavailable")"
         case .unknown, .unavailable:
-            return "\(component.label): indisponível"
+            return "\(component.label): unavailable"
         }
     }
 }
@@ -304,7 +333,7 @@ struct ANCView: View {
 
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Modo")
+            NSectionLabel(text: "Mode")
             HStack(spacing: NSpace.sm) {
                 ForEach(ANCMode.allCases, id: \.rawValue) { mode in
                     NChip(title: mode.label,
@@ -331,10 +360,10 @@ struct ANCView: View {
     }
 
     private static let sceneOptions: [SceneOption] = [
-        SceneOption(code: 0x12, name: "Interno", sendable: true),
-        SceneOption(code: 0x13, name: "Externo", sendable: true),
-        SceneOption(code: 0x14, name: "Trânsito", sendable: true),
-        SceneOption(code: 0x11, name: "Adaptativo", sendable: false),
+        SceneOption(code: 0x12, name: "Indoor", sendable: true),
+        SceneOption(code: 0x13, name: "Outdoor", sendable: true),
+        SceneOption(code: 0x14, name: "Traffic", sendable: true),
+        SceneOption(code: 0x11, name: "Adaptive", sendable: false),
     ]
 
     private var observedScenes: [ReadOnlyState.ANCScene] {
@@ -346,7 +375,7 @@ struct ANCView: View {
 
     private var sceneSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Cena")
+            NSectionLabel(text: "Scene")
             sceneRow(Array(Self.sceneOptions.prefix(2)))
             sceneRow(Array(Self.sceneOptions.suffix(2)))
         }
@@ -378,11 +407,11 @@ struct ANCView: View {
                 .font(NFont.label(11)).tracking(1.5)
                 .foregroundStyle(NColor.windowGrey)
         } else if !ble.isReady {
-            Text("DESCONECTADO")
+            Text("DISCONNECTED")
                 .font(NFont.label(11)).tracking(1.5)
                 .foregroundStyle(NColor.windowGrey)
         } else if !ble.firmwareS22ConfirmedThisSession {
-            Text("AGUARDANDO…")
+            Text("WAITING…")
                 .font(NFont.label(11)).tracking(1.5)
                 .foregroundStyle(NColor.windowGrey)
         }
@@ -451,7 +480,7 @@ struct EqualizerView: View {
 
     private var bandSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Bandas")
+            NSectionLabel(text: "Bands")
             activeBandHeader
             bandRows
             scaleLabels
@@ -495,8 +524,8 @@ struct EqualizerView: View {
 
     private var eqActions: some View {
         HStack(spacing: NSpace.sm) {
-            NButton(title: "Restaurar") { appState.resetEQLocally() }
-            NButton(title: "Aplicar", filled: true) {
+            NButton(title: "Restore") { appState.resetEQLocally() }
+            NButton(title: "Apply", filled: true) {
                 ble.applyEQ(offsets: appState.eqOffsets)
             }
             .disabled(!ble.canApplyEQ)
@@ -517,14 +546,14 @@ struct EqualizerView: View {
     private var statusText: String? {
         switch ble.eqSendState {
         case .sending:
-            return "Aplicando…"
+            return "Applying…"
         case .failed:
-            return "Falhou"
+            return "Failed"
         case .sent:
-            return currentCurveWasSent ? "Enviado" : "Alterado"
+            return currentCurveWasSent ? "Sent" : "Edited"
         case .idle:
-            if appState.eqHasLocalChanges { return "Alterado" }
-            return ble.isReady ? nil : "Desconectado"
+            if appState.eqHasLocalChanges { return "Edited" }
+            return ble.isReady ? nil : "Disconnected"
         }
     }
 }
@@ -543,7 +572,7 @@ struct ActiveBandHeader: View {
                 .font(NFont.mono(32, weight: .bold))
             Spacer()
         }
-        .accessibilityLabel("Banda \(band.label), \(formatted)")
+        .accessibilityLabel("Band \(band.label), \(formatted)")
     }
 }
 
@@ -619,31 +648,28 @@ struct EQTick: View {
     }
 }
 
-// MARK: - Controles (redesign na Etapa 3; diagnóstico escondido aqui)
+// MARK: - Controls (Etapa 3 Nothing UI, v0.3.2)
 
 struct ControlsView: View {
     @EnvironmentObject private var ble: BLEManager
     @State private var promptVolumeDraft: Double = 45
-    @State private var showMultipointConfirm = false
-    @State private var pendingMultipointOn = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    controlsCard
+                VStack(alignment: .leading, spacing: NSpace.xl) {
+                    ScreenHeader(title: "Controls")
+                    touchSection
+                    promptVolumeSection
+                    adaptiveSection
+                    statusLine
                     diagnosticsLink
                 }
-                .padding()
+                .padding(.horizontal, NSpace.margin)
+                .padding(.vertical, NSpace.xl)
             }
-            .navigationTitle("Controles")
+            .navigationBarHidden(true)
             .nScreen()
-            .confirmationDialog(
-                "Alterar dois aparelhos pode desconectar e reconfigurar o fone. Continuar?",
-                isPresented: $showMultipointConfirm, titleVisibility: .visible) {
-                Button("Enviar mesmo assim") { ble.setMultipoint(on: pendingMultipointOn) }
-                Button("Cancelar", role: .cancel) {}
-            }
             .onAppear { syncPromptVolumeDraft() }
             .onChange(of: ble.observed[0x8319]?.payload) { _ in syncPromptVolumeDraft() }
         }
@@ -656,108 +682,112 @@ struct ControlsView: View {
         }
     }
 
-    private var controlsCard: some View {
-        Card(title: "Controles", icon: "slider.horizontal.3") {
-            touchRow
-            stateLine(ble.touchSendState)
-            multipointRow
-            stateLine(ble.multipointSendState)
-            promptVolumeSection
-            stateLine(ble.promptVolumeSendState)
-            adaptiveRow
-            if !ble.canSendControl {
-                Text(ble.isReady ? "Aguardando…" : "Desconectado")
-                    .font(.footnote).foregroundStyle(NColor.windowGrey)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func stateLine(_ state: ControlSendState) -> some View {
-        if let text = controlStatusText(state) {
-            Text(text).font(.footnote).foregroundStyle(NColor.windowGrey)
-        }
-    }
-
     private func observedBool(_ reply: UInt16) -> Bool? {
         guard let observed = ble.observed[reply], observed.payload.count == 2,
               observed.payload[1] <= 1 else { return nil }
         return observed.payload[1] == 1
     }
 
-    private var touchRow: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Desativar controles de toque")
-                if observedBool(0x8312) == nil {
-                    Text("Indisponível")
-                        .font(.caption).foregroundStyle(NColor.windowGrey)
-                }
-            }
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { observedBool(0x8312) ?? false },
-                set: { ble.setTouchDisable(on: $0) }))
-                .labelsHidden()
-                .disabled(!ble.canSendControl || observedBool(0x8312) == nil)
+    @ViewBuilder
+    private func stateLine(_ state: ControlSendState) -> some View {
+        if let text = controlStatusText(state) {
+            Text(text.uppercased())
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
         }
     }
 
-    private var multipointRow: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Conectar em dois aparelhos")
-                Text("Pode desconectar o fone.")
-                    .font(.caption).foregroundStyle(NColor.windowGrey)
+    private var touchSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Touch")
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: NSpace.xs) {
+                    Text("Disable touch control")
+                        .font(NFont.body(16))
+                    if observedBool(0x8312) == nil {
+                        Text("UNAVAILABLE")
+                            .font(NFont.label(10)).tracking(1.5)
+                            .foregroundStyle(NColor.windowGrey)
+                    }
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { observedBool(0x8312) ?? false },
+                    set: { ble.setTouchDisable(on: $0) }))
+                    .labelsHidden()
+                    .tint(NColor.white)
+                    .disabled(!ble.canSendControl || observedBool(0x8312) == nil)
             }
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { observedBool(0x8314) ?? false },
-                set: { pendingMultipointOn = $0; showMultipointConfirm = true }))
-                .labelsHidden()
-                .disabled(!ble.canSendControl || observedBool(0x8314) == nil)
+            stateLine(ble.touchSendState)
         }
     }
 
     private var promptVolumeSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Volume dos avisos de voz")
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Prompt volume")
+            HStack(alignment: .firstTextBaseline) {
+                Text("Voice prompt volume")
+                    .font(NFont.body(16))
                 Spacer()
-                Text("\(Int(promptVolumeDraft))").font(.footnote.monospaced())
+                Text("\(Int(promptVolumeDraft))")
+                    .font(NFont.mono(20, weight: .bold))
             }
             Slider(value: $promptVolumeDraft, in: 0...100, step: 1)
+                .tint(NColor.white)
                 .disabled(!ble.canSendControl)
-            Button("Aplicar volume") { ble.setPromptVolume(Int(promptVolumeDraft)) }
-                .buttonStyle(.bordered)
-                .disabled(!ble.canSendControl)
+            NButton(title: "Apply", filled: true) {
+                ble.setPromptVolume(Int(promptVolumeDraft))
+            }
+            .disabled(!ble.canSendControl)
+            stateLine(ble.promptVolumeSendState)
         }
     }
 
-    private var adaptiveRow: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("ANC adaptativo ao ambiente")
+    /// ANC adaptativo: somente estado (envio nunca validado).
+    private var adaptiveSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Adaptive ANC")
+            HStack(alignment: .center) {
                 Text(adaptiveStateText)
-                    .font(.caption).foregroundStyle(NColor.windowGrey)
+                    .font(NFont.body(16))
+                    .foregroundStyle(NColor.windowGrey)
+                Spacer()
+                Toggle("", isOn: .constant(observedBool(0x8364) ?? false))
+                    .labelsHidden()
+                    .tint(NColor.white)
+                    .disabled(true)
             }
-            Spacer()
-            Toggle("", isOn: .constant(observedBool(0x8364) ?? false))
-                .labelsHidden().disabled(true)
         }
     }
 
     private var adaptiveStateText: String {
-        observedBool(0x8364).map { $0 ? "Ligado" : "Desligado" } ?? "Indisponível"
+        observedBool(0x8364).map { $0 ? "On" : "Off" } ?? "Unavailable"
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        if !ble.canSendControl {
+            Text(ble.isReady ? "WAITING…" : "DISCONNECTED")
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
+        }
     }
 
     private var diagnosticsLink: some View {
         NavigationLink {
             DiagnosticsView()
         } label: {
-            Card(title: "Diagnóstico (avançado)", icon: "stethoscope") {
-                EmptyView()
+            HStack(spacing: NSpace.md) {
+                Text("DIAGNOSTICS")
+                    .font(NFont.label(12)).tracking(1.5)
+                    .foregroundStyle(NColor.windowGrey)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NColor.windowGrey)
             }
+            .padding(.vertical, NSpace.md)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

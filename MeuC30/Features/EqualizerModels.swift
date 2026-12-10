@@ -38,9 +38,9 @@ enum EQModel {
     /// não são os presets oficiais do app da SOUNDPEATS.
     static let presets: [(name: String, offsets: [Double])] = [
         ("Classic", [0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        ("Graves", [4, 3, 2, 0, 0, 0, 0, 0, 0]),
-        ("Voz", [-2, -1, 0, 2, 3, 2, 0, 0, -1]),
-        ("Agudos", [0, 0, 0, 0, 0, 1, 2, 3, 2]),
+        ("Bass", [4, 3, 2, 0, 0, 0, 0, 0, 0]),
+        ("Voice", [-2, -1, 0, 2, 3, 2, 0, 0, -1]),
+        ("Treble", [0, 0, 0, 0, 0, 1, 2, 3, 2]),
     ]
 
     /// Passo discreto do ajuste local: a bolinha encaixa de 0,5 em 0,5 dB.
@@ -52,11 +52,11 @@ enum EQModel {
         return (clamped / stepDB).rounded() * stepDB
     }
 
-    /// Valor visível em pt-BR, ex.: "+2,5 dB", "0,0 dB", "-3,0 dB".
+    /// Visible value, e.g. "+2.5 dB", "0.0 dB", "-3.0 dB".
     static func formattedDB(_ value: Double) -> String {
         let v = snapped(value)
         let sign = v > 0 ? "+" : (v < 0 ? "-" : "")
-        let magnitude = String(format: "%.1f", abs(v)).replacingOccurrences(of: ".", with: ",")
+        let magnitude = String(format: "%.1f", abs(v))
         return "\(sign)\(magnitude) dB"
     }
 

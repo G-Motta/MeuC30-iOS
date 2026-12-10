@@ -1,16 +1,18 @@
-# Nothing X (Meu C30) v0.3.1 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
+# Nothing X (Meu C30) v0.3.2 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
-App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
+App nativo com UI em inglês (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
 Conecta, lê **firmware, as três baterias e o estado dos controles
 automaticamente** e controla o fone: modo **Normal/ANC/
-Transparência** (SET 0311) e **EQ** (0E02), validados neste
+Transparency** (SET 0311) e **EQ** (0E02), validados neste
 aparelho, e — liberados na v0.2.8 com SET documentado e
-confirmação por releitura — **desativar toque, dois aparelhos,
-volume dos avisos e cenas ANC**. Encontrar fones, modo filme e
-modo jogo foram removidos a pedido do usuário. O diagnóstico
-(leituras manuais e log TX/RX) fica escondido em Controles.
+confirmação por releitura — **desativar toque, volume dos
+avisos e cenas ANC**. Encontrar fones, modo filme, modo jogo e
+dois aparelhos foram removidos a pedido do usuário. O
+diagnóstico (leituras manuais e log TX/RX) fica escondido em
+Controls. Tela inicial com foto dos fones em destaque quando
+conectado (Etapa 3 Nothing UI, v0.3.2).
 
 ## Confirmado / hipótese / bloqueado
 
