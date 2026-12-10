@@ -1,15 +1,16 @@
-# Meu C30 v0.2.4 — diagnóstico seguro para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.2.5 — diagnóstico + modo ANC para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
-A v0.2.4 é uma **versão de validação**: ela conecta, descobre serviços,
-confirma o notify e executa **leituras de diagnóstico somente-leitura** a
-pedido do usuário, registrando TX/RX com horário em milissegundos. Nenhum
-comando de alteração (ANC, EQ, jogo, multipoint, toque, filme, volume de
-avisos, encontrar fone) é enviado: esses controles aparecem bloqueados até
-haver captura do app oficial + teste neste aparelho. É melhor um botão
-claramente desabilitado do que um que finge funcionar.
+A v0.2.5 conecta, descobre serviços, confirma o notify e executa
+**leituras de diagnóstico** a pedido do usuário, registrando TX/RX com
+horário em milissegundos. Como única alteração liberada, os botões de
+modo **Normal/ANC/Transparência** enviam o SET 0311 (um por toque, sem
+reenvio automático, confirmado só pela releitura do fone). Todos os
+outros comandos de alteração (cenas, EQ, jogo, multipoint, toque, filme,
+volume de avisos, encontrar fone) continuam bloqueados. É melhor um
+botão claramente desabilitado do que um que finge funcionar.
 
 ## Confirmado / hipótese / bloqueado
 
@@ -24,8 +25,12 @@ claramente desabilitado do que um que finge funcionar.
 - **Hipótese:** ordem esquerdo (8306) / direito (8307) conforme
   documentação aberta — ainda não distinguida neste aparelho, pois ambos
   estavam em 100%; nomes das cenas ANC; demais significados.
-- **Bloqueado:** toda alteração de estado; escrita/notify em FF12/FF14/FF15;
-  atualização de firmware; reset de fábrica.
+- **Confirmado por diferencial (2026-12-10):** GET 0310 = 0 Normal,
+  1 ANC, 2 Transparência; cena ativa 11 no Normal e 14 em
+  ANC/Transparência. O SET 0311 em si ainda **não** foi testado neste
+  aparelho — é o que a v0.2.5 vai testar, com confirmação por releitura.
+- **Bloqueado:** toda outra alteração de estado; escrita/notify em
+  FF12/FF14/FF15; atualização de firmware; reset de fábrica.
 
 Detalhes em `docs/AUDITORIA.md` e no registro de comandos
 `MeuC30/Protocol/CommandRegistry.swift`.
@@ -74,3 +79,5 @@ Correções da v0.2.2: `docs/CORRECOES_V0.2.1.md`. Parser/fila: `docs/PROTOCOLO_
 Correções da v0.2.2: `docs/CORRECOES_V0.2.2.md`.
 
 Correções da v0.2.4: `docs/CORRECOES_V0.2.4.md`.
+
+Correções da v0.2.5: `docs/CORRECOES_V0.2.5.md`.

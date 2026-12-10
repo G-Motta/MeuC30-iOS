@@ -1,9 +1,13 @@
 import Foundation
 
-/// Registro de comandos conhecidos pelo código. Todos os comandos de
-/// alteração estão BLOQUEADOS: nenhum SET é enviado ao fone até haver
-/// captura do app oficial + teste no C30 do usuário. As leituras (GET) só
-/// são enviadas quando o usuário toca em "Executar leituras de diagnóstico".
+/// Registro de comandos conhecidos pelo código. v0.2.5: SOMENTE o modo
+/// ANC (SET 0311) é liberado, após diferencial via app oficial neste
+/// aparelho confirmar GET 0310 = 0 Normal / 1 ANC / 2 Transparência
+/// (2026-12-10); o SET em si ainda não foi testado no hardware e só é
+/// dado como confirmado após releitura. Todos os outros comandos de
+/// alteração continuam BLOQUEADOS, sem código de envio. As leituras
+/// (GET) só são enviadas quando o usuário toca em "Executar leituras
+/// de diagnóstico".
 /// v0.2.4: significados de leitura confirmados pela captura de 2026-12-09
 /// comparada com prints do app oficial; ordem esquerdo/direito conforme
 /// documentação aberta, ainda não distinguida neste aparelho (ambos 100%).
@@ -34,9 +38,9 @@ enum CommandRegistry {
               payloadDescription: "GET sem payload", expectedReply: "8323 + [status, percentual]",
               capturedReply: "00 1E = 30%, igual ao app oficial (estojo confirmado)", status: .confirmed),
         .init(id: "anc-mode", name: "Modo ANC/transparência", getCommand: 0x0310, setCommand: 0x0311,
-              payloadDescription: "SET com 1 byte (valores não comprovados)",
-              expectedReply: "8310 + [status, valor]; 0 = Normal confirmado",
-              capturedReply: "00 00 com app oficial em Normal", status: .blocked),
+              payloadDescription: "SET 0311 com 1 byte: 0 Normal, 1 ANC, 2 Transparência (valores confirmados por diferencial; SET ainda não testado neste aparelho)",
+              expectedReply: "8310 + [status, valor]; confirmação só pela releitura do GET 0310",
+              capturedReply: "00 00 Normal, 00 01 ANC, 00 02 Transparência (diferencial 2026-12-10)", status: .untested),
         .init(id: "anc-level", name: "Nível/cena ANC", getCommand: 0x0324, setCommand: 0x0325,
               payloadDescription: "SET com 1 byte (valores não comprovados)",
               expectedReply: "8324 + pares (código bruto, ativo); nomes não inventados",

@@ -293,8 +293,14 @@ final class SafetyTests: XCTestCase {
         XCTAssertFalse(ids.contains("find-left"))
         XCTAssertFalse(ids.contains("find-right"))
         XCTAssertFalse(ids.contains("eq"))
+        // v0.2.5: só o modo ANC sai de bloqueado (SET ainda não testado
+        // no hardware); todo o resto continua bloqueado.
         for spec in CommandRegistry.all where spec.setCommand != nil {
-            XCTAssertEqual(spec.status, .blocked, spec.id)
+            if spec.id == "anc-mode" {
+                XCTAssertEqual(spec.status, .untested, spec.id)
+            } else {
+                XCTAssertEqual(spec.status, .blocked, spec.id)
+            }
         }
     }
 
@@ -330,9 +336,12 @@ final class ReadOnlyStateTests: XCTestCase {
         XCTAssertNil(ReadOnlyState.percent(payload: [0x00, 0x64, 0x00]))
     }
 
-    func testANCModeNormalConfirmedOthersRaw() {
+    func testANCModeLabelsConfirmedByDifferential() {
+        // Diferencial via app oficial neste aparelho (2026-12-10).
         XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x00]), "Normal (confirmado)")
-        XCTAssertTrue(ReadOnlyState.ancModeLabel(payload: [0x00, 0x01])?.contains("Código bruto 01") == true)
+        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x01]), "ANC (confirmado)")
+        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x02]), "Transparência (confirmado)")
+        XCTAssertTrue(ReadOnlyState.ancModeLabel(payload: [0x00, 0x03])?.contains("Código bruto 03") == true)
         XCTAssertNil(ReadOnlyState.ancModeLabel(payload: []))
     }
 
@@ -370,5 +379,57 @@ final class EqualizerSnapTests: XCTestCase {
         XCTAssertEqual(EQModel.formattedDB(0), "0,0 dB")
         XCTAssertEqual(EQModel.formattedDB(-3), "-3,0 dB")
         XCTAssertEqual(EQModel.formattedDB(2.26), "+2,5 dB") // formata já quantizado
+    }
+}
+
+/// v0.2.5: codificação do SET de modo ANC e estados de envio.
+/// Valores 0/1/2 confirmados por diferencial no hardware (2026-12-10);
+/// o frame segue FF 04 00 [len] [vendor] [comando] [payload].
+final class ANCModeTests: XCTestCase {
+    func testSetFrameEncoding() {
+        XCTAssertEqual(PeatsProtocol.hex(ANCMode.normal.setFrame),
+                       "FF 04 00 01 00 0A 03 11 00")
+        XCTAssertEqual(PeatsProtocol.hex(ANCMode.anc.setFrame),
+                       "FF 04 00 01 00 0A 03 11 01")
+        XCTAssertEqual(PeatsProtocol.hex(ANCMode.transparency.setFrame),
+                       "FF 04 00 01 00 0A 03 11 02")
+    }
+
+    func testModeFromReplyPayload() {
+        XCTAssertEqual(ANCMode.fromReplyPayload([0x00, 0x00]), .normal)
+        XCTAssertEqual(ANCMode.fromReplyPayload([0x00, 0x01]), .anc)
+        XCTAssertEqual(ANCMode.fromReplyPayload([0x00, 0x02]), .transparency)
+        XCTAssertNil(ANCMode.fromReplyPayload([0x00, 0x03])) // fora do trio: não interpreta
+        XCTAssertNil(ANCMode.fromReplyPayload([0x01]))
+        XCTAssertNil(ANCMode.fromReplyPayload([]))
+    }
+
+    func testSendStateInProgressAndLabels() {
+        XCTAssertFalse(ANCModeSendState.idle.isInProgress)
+        XCTAssertTrue(ANCModeSendState.sending(.anc).isInProgress)
+        XCTAssertTrue(ANCModeSendState.awaitingConfirmation(.anc).isInProgress)
+        XCTAssertFalse(ANCModeSendState.confirmed(.anc).isInProgress)
+        XCTAssertFalse(ANCModeSendState.failed(.anc, "x").isInProgress)
+        XCTAssertNil(ANCModeSendState.idle.label)
+        XCTAssertTrue(ANCModeSendState.failed(.anc, "timeout").label?.contains("Nada foi reenviado") == true)
+    }
+
+    func testQueueSetItemCompletesOnWriteWithoutReply() {
+        var queue = DiagnosticQueue()
+        let set = DiagnosticQueue.Item(id: UUID(), specID: "anc-mode-set",
+                                       getCommand: 0x0311, data: ANCMode.anc.setFrame,
+                                       expectsReply: false)
+        let confirm = DiagnosticQueue.Item(id: UUID(), specID: "anc-mode-confirm",
+                                           getCommand: 0x0310,
+                                           data: PeatsProtocol.frame(command: 0x0310))
+        queue.enqueue(set); queue.enqueue(confirm)
+        XCTAssertEqual(queue.startNext(), set)
+        let result = queue.handleWriteCallback(
+            characteristicUUID: "00001101-D102-11E1-9B23-00025B00A5A5",
+            expectedCharacteristicUUID: "00001101-D102-11E1-9B23-00025B00A5A5",
+            errorMessage: nil)
+        XCTAssertEqual(result, .accepted(item: set))
+        // Sem esperar ACK: a releitura já pode sair.
+        XCTAssertEqual(queue.startNext(), confirm)
     }
 }

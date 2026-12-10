@@ -24,9 +24,11 @@ enum ConnectionState: Equatable {
     }
 }
 
-/// Gerencia BLE e o estado OBSERVADO do fone. Na v0.2.3 ele só envia leituras
-/// de diagnóstico (GET) a pedido explícito do usuário. Não existe método de
-/// alteração de estado: comandos SET/EQ/encontrar estão bloqueados.
+/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.5: envia leituras de
+/// diagnóstico (GET) a pedido explícito e, como ÚNICA alteração, o SET
+/// de modo ANC (0311) — um por toque, sem reenvio automático, confirmado
+/// só pela releitura do GET 0310. Todos os outros SET/EQ/encontrar
+/// continuam bloqueados e sem código de envio.
 final class BLEManager: NSObject, ObservableObject {
     @Published var bluetoothState: CBManagerState = .unknown
     @Published var connectionState: ConnectionState = .idle
@@ -38,6 +40,11 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var isRunningDiagnostics = false
     @Published var diagnosticPhase = "Parado"
     @Published var lastUpdate: Date?
+    /// Estado do envio de modo ANC (único controle liberado na v0.2.5).
+    @Published var ancModeSendState: ANCModeSendState = .idle
+    /// Firmware S22 lido NESTA conexão (resposta 8309 após conectar).
+    /// Sem isso, os botões de modo ANC ficam desabilitados.
+    @Published private(set) var firmwareS22ConfirmedThisSession = false
 
     let logger = ProtocolLogger()
 
@@ -55,6 +62,13 @@ final class BLEManager: NSObject, ObservableObject {
     var isReady: Bool {
         if case .ready = connectionState { return notifyEnabled && writeCharacteristic != nil }
         return false
+    }
+
+    /// Botões de modo ANC só habilitam com conexão pronta (notify 1102
+    /// confirmado), firmware S22 lido nesta sessão e nada em andamento.
+    var canSetANCMode: Bool {
+        isReady && firmwareS22ConfirmedThisSession
+            && !isRunningDiagnostics && !ancModeSendState.isInProgress
     }
 
     override init() {
@@ -126,6 +140,13 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     private func cancelPendingWork(reason: String) {
+        // Envio de modo ANC em andamento morre com a conexão: estado
+        // honesto de falha, sem reenvio. Firmware confirmado vale só
+        // para a sessão em que foi lido.
+        if ancModeSendState.isInProgress {
+            failANCModeSend(reason: reason)
+        }
+        firmwareS22ConfirmedThisSession = false
         let affected = ([queue.current].compactMap { $0 } + queue.pending).map(\.specID)
         // Todo cancelamento aqui é por desconexão: nenhum callback atrasado
         // deve ser esperado na próxima conexão.
@@ -148,7 +169,7 @@ final class BLEManager: NSObject, ObservableObject {
     // timeout. Escrita confirmada NÃO significa comando executado.
 
     func runDiagnosticReads() {
-        guard isReady, !isRunningDiagnostics else { return }
+        guard isReady, !isRunningDiagnostics, !ancModeSendState.isInProgress else { return }
         isRunningDiagnostics = true
         diagnosticPhase = "Na fila"
         for spec in CommandRegistry.diagnosticGets {
@@ -161,6 +182,54 @@ final class BLEManager: NSObject, ObservableObject {
         }
         logger.log("INFO", "Leituras de diagnóstico iniciadas (somente GET, nenhum comando de alteração)")
         drainQueue()
+    }
+
+    // MARK: - Modo ANC (único SET liberado na v0.2.5)
+    //
+    // Um SET por toque, nunca repetido automaticamente. O SET pode não
+    // ter ACK: a confirmação é a releitura do GET 0310 (e 0324 para a
+    // cena) enfileirada logo depois. Releitura com o valor alvo =
+    // confirmado; outro valor, timeout ou erro = falhou, sem reenviar.
+
+    func setANCMode(_ mode: ANCMode) {
+        guard canSetANCMode else {
+            logger.log("INFO", "Envio de modo ANC recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        ancModeSendState = .sending(mode)
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-mode-set", getCommand: 0x0311,
+            data: mode.setFrame, expectsReply: false))
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-mode-confirm", getCommand: 0x0310,
+            data: PeatsProtocol.frame(command: 0x0310)))
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-level-confirm", getCommand: 0x0324,
+            data: PeatsProtocol.frame(command: 0x0324)))
+        logger.log("FILA", "SET modo ANC \(mode.label) (0311) + releituras 0310/0324 colocados na fila")
+        drainQueue()
+    }
+
+    private func failANCModeSend(reason: String) {
+        switch ancModeSendState {
+        case .sending(let mode), .awaitingConfirmation(let mode):
+            ancModeSendState = .failed(mode, reason)
+            logger.log("ERRO", "Modo ANC \(mode.label) não confirmado: \(reason). Sem reenvio automático.")
+        case .idle, .confirmed, .failed:
+            break
+        }
+    }
+
+    /// Avalia a releitura 8310 após o SET. Só decide se ainda aguardava
+    /// confirmação (um SET que já falhou não vira confirmado por acaso).
+    private func evaluateANCModeConfirmation(payload: [UInt8]) {
+        guard case .awaitingConfirmation(let target) = ancModeSendState else { return }
+        if ANCMode.fromReplyPayload(payload) == target {
+            ancModeSendState = .confirmed(target)
+            logger.log("INFO", "Modo ANC \(target.label) confirmado pela releitura 8310 = \(PeatsProtocol.hex(payload))")
+        } else {
+            failANCModeSend(reason: "releitura 8310 = \(PeatsProtocol.hex(payload)), esperado valor \(target.rawValue)")
+        }
     }
 
     private func drainQueue() {
@@ -182,6 +251,9 @@ final class BLEManager: NSObject, ObservableObject {
                 errorMessage: "característica sem propriedade Write")
             readResults[item.specID] = .writeError("característica sem propriedade Write")
             diagnosticPhase = "Erro de escrita"
+            if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
+                failANCModeSend(reason: "característica sem propriedade Write")
+            }
             drainQueue()
             return
         }
@@ -192,6 +264,9 @@ final class BLEManager: NSObject, ObservableObject {
             self.logger.log("TIMEOUT", "Escrita sem callback (\(item.specID)); callback atrasado será ignorado")
             self.readResults[item.specID] = .writeError("timeout de escrita")
             self.diagnosticPhase = "Timeout de escrita"
+            if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
+                self.failANCModeSend(reason: "timeout de escrita")
+            }
             self.drainQueue()
         }
         writeTimer = timer
@@ -205,6 +280,9 @@ final class BLEManager: NSObject, ObservableObject {
             self.logger.log("TIMEOUT", "Sem resposta do fone para \(item.specID) (esperado \(String(format: "%04X", item.expectedReply)))")
             self.readResults[item.specID] = .noReply
             self.diagnosticPhase = "Timeout de resposta"
+            if item.specID == "anc-mode-confirm" {
+                self.failANCModeSend(reason: "releitura 0310 sem resposta (timeout)")
+            }
             self.drainQueue()
         }
         replyTimer = timer
@@ -226,6 +304,11 @@ final class BLEManager: NSObject, ObservableObject {
                    characteristicUUID: packet.characteristicUUID)
         observed[packet.command] = ObservedValue(command: packet.command, payload: packet.payload, date: packet.date)
         lastUpdate = packet.date
+        if packet.command == 0x8309,
+           let firmware = ReadOnlyState.firmwareText(payload: packet.payload),
+           firmware.hasPrefix("S22") {
+            firmwareS22ConfirmedThisSession = true
+        }
 
         if let item = queue.handleReply(
             command: packet.command, vendor: packet.vendor,
@@ -235,6 +318,9 @@ final class BLEManager: NSObject, ObservableObject {
             readResults[item.specID] = .replied(payloadHex: PeatsProtocol.hex(packet.payload))
             diagnosticPhase = "Resposta recebida (\(item.specID))"
             logger.log("INFO", "Resposta associada à consulta \(item.specID); significado do payload ainda é hipótese")
+            if item.specID == "anc-mode-confirm" {
+                evaluateANCModeConfirmation(payload: packet.payload)
+            }
             drainQueue()
         } else {
             logger.log("INFO", "Resposta não associada a consulta pendente (comando/vendor/característica não conferem, fora de ordem ou espontânea); registrada sem concluir nada")
@@ -312,6 +398,7 @@ extension BLEManager: CBCentralManagerDelegate {
         // Nova conexão, nova sessão da fila: nenhum callback atrasado da
         // conexão anterior pode ser confundido com confirmação legítima.
         queue.beginNewSession()
+        firmwareS22ConfirmedThisSession = false
         logger.log("INFO", "Nova sessão da fila de diagnóstico (callbacks antigos descartados)")
         connectionState = .discovering
         logger.log("INFO", "Conectado; descobrindo todos os serviços (somente leitura de descoberta)")
@@ -428,16 +515,30 @@ extension BLEManager: CBPeripheralDelegate {
         switch result {
         case .accepted(let item):
             writeTimer?.cancel()
-            diagnosticPhase = "Aguardando resposta (\(item.specID))…"
-            logger.log("INFO", "Escrita confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone; prazo de resposta iniciado agora",
-                       characteristicUUID: characteristic.uuid.uuidString)
-            startReplyTimer(for: item)
+            if item.expectsReply {
+                diagnosticPhase = "Aguardando resposta (\(item.specID))…"
+                logger.log("INFO", "Escrita confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone; prazo de resposta iniciado agora",
+                           characteristicUUID: characteristic.uuid.uuidString)
+                startReplyTimer(for: item)
+            } else {
+                // SET de modo ANC: sem ACK esperado. Escrita confirmada
+                // NÃO é execução; a releitura 0310 decide.
+                if case .sending(let mode) = ancModeSendState {
+                    ancModeSendState = .awaitingConfirmation(mode)
+                }
+                logger.log("INFO", "Escrita do SET confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone; aguardando releitura 0310",
+                           characteristicUUID: characteristic.uuid.uuidString)
+                drainQueue()
+            }
         case .failed(let item, let message):
             writeTimer?.cancel()
             logger.log("ERRO", "Escrita falhou (\(item.specID)): \(message)",
                        characteristicUUID: characteristic.uuid.uuidString)
             readResults[item.specID] = .writeError(message)
             diagnosticPhase = "Erro de escrita"
+            if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
+                failANCModeSend(reason: "erro de escrita: \(message)")
+            }
             drainQueue()
         case .ignoredStale:
             logger.log("INFO", "Callback de escrita atrasado ignorado (não conclui comando novo)",

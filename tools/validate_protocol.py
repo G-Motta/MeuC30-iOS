@@ -57,6 +57,10 @@ class Queue:
         if not self.current or self.phase!="writing": return "ignoredNoPendingWrite"
         if error:
             item=self.current; self.current=None; self.phase="idle"; return ("failed",item)
+        if len(self.current) > 2 and not self.current[2]:
+            # SET sem ACK esperado (modo ANC): escrita encerra o item;
+            # confirmacao vem da releitura GET seguinte.
+            item=self.current; self.current=None; self.phase="idle"; return ("accepted",item)
         self.phase="awaitingReply"; return ("accepted",self.current)
     def write_timeout(self):
         if not self.current or self.phase!="writing": return None
@@ -216,6 +220,32 @@ def _():
 @test("eq: rotulos das bandas")
 def _():
     assert [eq_label(hz) for hz in (20,160,300,800,1800,2800,5000,8000,16000)] == ["20","160","300","800","1.8K","2.8K","5K","8K","16K"]
+
+# v0.2.5: SET de modo ANC. Valores 0/1/2 confirmados por diferencial no
+# hardware (2026-12-10); frame FF 04 00 [len] [vendor] [cmd] [payload].
+ANC_LABELS = {0: "Normal (confirmado)", 1: "ANC (confirmado)", 2: "Transparência (confirmado)"}
+def anc_mode_label(payload):
+    if len(payload) != 2: return None
+    return ANC_LABELS.get(payload[1], f"Código bruto {payload[1]:02X}")
+
+@test("anc: frame SET 0311 para 0/1/2")
+def _():
+    assert frame(0x000A, 0x0311, bytes([0])).hex().upper() == "FF040001000A031100"
+    assert frame(0x000A, 0x0311, bytes([1])).hex().upper() == "FF040001000A031101"
+    assert frame(0x000A, 0x0311, bytes([2])).hex().upper() == "FF040001000A031102"
+@test("anc: rotulos confirmados por diferencial")
+def _():
+    assert anc_mode_label(bytes([0,0])) == "Normal (confirmado)"
+    assert anc_mode_label(bytes([0,1])) == "ANC (confirmado)"
+    assert anc_mode_label(bytes([0,2])) == "Transparência (confirmado)"
+    assert "Código bruto 03" in anc_mode_label(bytes([0,3]))
+    assert anc_mode_label(b"") is None
+@test("fila: SET sem ACK conclui na escrita e libera releitura")
+def _():
+    q=Queue(); q.enqueue(("anc-mode-set",0x0311,False)); q.enqueue(("anc-mode-confirm",0x0310))
+    assert q.start_next()[0]=="anc-mode-set"
+    assert q.write_callback(W,W)[0]=="accepted"
+    assert q.start_next()[0]=="anc-mode-confirm"
 
 failed=0
 for name,fn in tests:

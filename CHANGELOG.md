@@ -1,5 +1,20 @@
 # Histórico de alterações
 
+## v0.2.5 — 2026-12-10
+- Desbloqueia SOMENTE os botões de modo Normal/ANC/Transparência,
+  após diferencial via app oficial neste aparelho confirmar
+  GET 0310 = 0/1/2 (2026-12-10). SET 0311 com payload de 1 byte,
+  frame `FF 04 00 01 00 0A 03 11 <valor>`.
+- Envio seguro: só com notify confirmado + firmware S22 lido na
+  sessão; um SET por toque, sem reenvio automático; confirmação
+  somente pela releitura do GET 0310 (e 0324). Estados honestos:
+  enviando / aguardando confirmação / confirmado / falhou.
+- Rótulos 1=ANC (confirmado) e 2=Transparência (confirmado).
+- Todos os outros controles continuam bloqueados e sem código de
+  envio; FF12/FF14/FF15 sem escrita.
+- Versão 0.2.5, build 7. O SET ainda não foi testado no hardware:
+  compilar não prova funcionamento no fone.
+
 ## v0.2.4 — 2026-12-09
 - Somente leitura: exibe estados confirmados pela captura de diagnóstico
   no C30 comparada com prints do app oficial — firmware

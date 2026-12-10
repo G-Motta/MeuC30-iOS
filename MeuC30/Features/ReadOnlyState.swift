@@ -4,8 +4,9 @@ import Foundation
 /// captura de diagnóstico no C30 do usuário (2026-12-09, 4 rodadas
 /// idênticas) comparada com prints do app oficial minutos depois, e ordem
 /// esquerdo/direito conforme documentação aberta do protocolo.
-/// Nenhuma função aqui envia comando; controles de alteração seguem
-/// bloqueados e sem código de envio SET.
+/// Nenhuma função aqui envia comando. Na v0.2.5 o único envio de
+/// alteração é o modo ANC (Features/ANCMode.swift); todos os demais
+/// controles seguem bloqueados e sem código de envio SET.
 enum ReadOnlyState {
     /// 8309: texto ASCII do firmware, ex. "S22_20251209_v0.7.5" (confirmado).
     static func firmwareText(payload: [UInt8]) -> String? {
@@ -21,11 +22,14 @@ enum ReadOnlyState {
         return Int(payload[1])
     }
 
-    /// 8310: valor 0 = Normal, confirmado contra o app oficial.
-    /// Outros valores são exibidos como código bruto, sem nome inventado.
+    /// 8310: 0 = Normal, 1 = ANC, 2 = Transparência — os três
+    /// confirmados por diferencial via app oficial neste aparelho
+    /// (2026-12-10). Outros valores são código bruto, sem nome inventado.
     static func ancModeLabel(payload: [UInt8]) -> String? {
         guard payload.count == 2 else { return nil }
-        if payload[1] == 0 { return "Normal (confirmado)" }
+        if let mode = ANCMode(rawValue: payload[1]) {
+            return "\(mode.label) (confirmado)"
+        }
         return String(format: "Código bruto %02X (significado não confirmado)", payload[1])
     }
 

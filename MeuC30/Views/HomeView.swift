@@ -170,7 +170,7 @@ struct StartView: View {
 
     private var resourcesCard: some View {
         Card(title: "Recursos", icon: "checkmark.shield") {
-            Text("ANC, EQ, modo jogo, multipoint, toque, filme, volume de avisos e encontrar fone estão previstos na interface, mas bloqueados até validação com captura + teste neste aparelho.")
+            Text("Modo ANC/Transparência liberado para teste na v0.2.5 (confirmação por releitura). EQ, modo jogo, multipoint, toque, filme, volume de avisos e encontrar fone continuam bloqueados até validação neste aparelho.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -206,7 +206,7 @@ struct BatteryRow: View {
     }
 }
 
-// MARK: - ANC (bloqueado)
+// MARK: - ANC (modo liberado na v0.2.5; cenas continuam só leitura)
 
 struct ANCView: View {
     @EnvironmentObject private var ble: BLEManager
@@ -225,11 +225,13 @@ struct ANCView: View {
 
     private var ancCard: some View {
         Card(title: "Cancelamento de ruído", icon: "ear") {
-            StatusBadge(text: ValidationStatus.blocked.rawValue)
+            StatusBadge(text: "Modo liberado para teste")
             modeLine
             scenesSection
             modeButtons
-            BlockedNote(text: "Botões desabilitados: alteração de modo/cena ainda não validada neste aparelho.")
+            sendStateLine
+            Text("Um envio por toque, sem repetição automática: a confirmação vem da releitura do fone. Cenas e demais controles continuam bloqueados.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -237,7 +239,7 @@ struct ANCView: View {
     private var modeLine: some View {
         if let observed = ble.observed[0x8310],
            let label = ReadOnlyState.ancModeLabel(payload: observed.payload) {
-            Text("Modo atual (somente leitura): \(label)")
+            Text("Modo atual (lido do fone): \(label)")
                 .font(.footnote)
         } else {
             Text("Estado atual: não identificado (execute as leituras de diagnóstico).")
@@ -263,11 +265,41 @@ struct ANCView: View {
         }
     }
 
+    private var currentMode: ANCMode? {
+        ble.observed[0x8310].flatMap { ANCMode.fromReplyPayload($0.payload) }
+    }
+
     private var modeButtons: some View {
         HStack(spacing: 8) {
-            ForEach(["Normal", "ANC", "Transparência"], id: \.self) { title in
-                Button(title) {}.buttonStyle(.bordered).disabled(true)
+            ForEach(ANCMode.allCases, id: \.rawValue) { mode in
+                modeButton(mode)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func modeButton(_ mode: ANCMode) -> some View {
+        if mode == currentMode {
+            Button(mode.label) { ble.setANCMode(mode) }
+                .buttonStyle(.borderedProminent)
+                .disabled(!ble.canSetANCMode)
+        } else {
+            Button(mode.label) { ble.setANCMode(mode) }
+                .buttonStyle(.bordered)
+                .disabled(!ble.canSetANCMode)
+        }
+    }
+
+    @ViewBuilder
+    private var sendStateLine: some View {
+        if let label = ble.ancModeSendState.label {
+            Text(label).font(.footnote)
+        } else if ble.isReady && !ble.firmwareS22ConfirmedThisSession {
+            Text("Execute as leituras de diagnóstico nesta conexão para confirmar o firmware S22 e liberar os botões.")
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if !ble.isReady {
+            Text("Conecte no fone para liberar os botões.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
