@@ -40,10 +40,26 @@ enum EQModel {
         ("Agudos", [0, 0, 0, 0, 0, 1, 2, 3, 2]),
     ]
 
+    /// Passo discreto do ajuste local: a bolinha encaixa de 0,5 em 0,5 dB.
+    static let stepDB: Double = 0.5
+
+    /// Quantiza para o passo de 0,5 dB dentro da faixa -6...+6.
+    static func snapped(_ value: Double) -> Double {
+        let clamped = min(offsetRange.upperBound, max(offsetRange.lowerBound, value))
+        return (clamped / stepDB).rounded() * stepDB
+    }
+
+    /// Valor visível em pt-BR, ex.: "+2,5 dB", "0,0 dB", "-3,0 dB".
+    static func formattedDB(_ value: Double) -> String {
+        let v = snapped(value)
+        let sign = v > 0 ? "+" : (v < 0 ? "-" : "")
+        let magnitude = String(format: "%.1f", abs(v)).replacingOccurrences(of: ".", with: ",")
+        return "\(sign)\(magnitude) dB"
+    }
+
     static func clamped(_ offsets: [Double]) -> [Double] {
         bands.indices.map { i in
-            let v = i < offsets.count ? offsets[i] : 0
-            return min(offsetRange.upperBound, max(offsetRange.lowerBound, v))
+            snapped(i < offsets.count ? offsets[i] : 0)
         }
     }
 }

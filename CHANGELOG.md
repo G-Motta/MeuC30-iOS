@@ -11,6 +11,10 @@
 - Cena ANC 8324 exibida como códigos brutos com a ativa destacada, sem
   nomes inventados.
 - Rótulo da última banda do EQ corrigido para 16K (era "2e+01 k").
+- Interface local do EQ: encaixe de 0,5 dB, valor numérico visível por
+  banda, marcas a cada 1 dB com zero destacado, banda ativa destacada
+  com valor grande ao arrastar e feedback háptico por passo. Continua
+  sem aplicar ao fone.
 - Versão 0.2.4, build 6. Nenhum controle de alteração liberado; nenhum
   código de envio SET; FF12/FF14/FF15 sem escrita.
 

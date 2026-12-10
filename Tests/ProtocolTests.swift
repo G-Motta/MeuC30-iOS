@@ -354,3 +354,21 @@ final class ReadOnlyStateTests: XCTestCase {
                        ["20", "160", "300", "800", "1.8K", "2.8K", "5K", "8K", "16K"])
     }
 }
+
+final class EqualizerSnapTests: XCTestCase {
+    func testSnapToHalfDBSteps() {
+        XCTAssertEqual(EQModel.snapped(2.24), 2.0)
+        XCTAssertEqual(EQModel.snapped(2.26), 2.5)
+        XCTAssertEqual(EQModel.snapped(-0.24), 0.0)
+        XCTAssertEqual(EQModel.snapped(-3.3), -3.5)
+        XCTAssertEqual(EQModel.snapped(99), 6.0)
+        XCTAssertEqual(EQModel.snapped(-99), -6.0)
+    }
+
+    func testFormattedDBPtBR() {
+        XCTAssertEqual(EQModel.formattedDB(2.5), "+2,5 dB")
+        XCTAssertEqual(EQModel.formattedDB(0), "0,0 dB")
+        XCTAssertEqual(EQModel.formattedDB(-3), "-3,0 dB")
+        XCTAssertEqual(EQModel.formattedDB(2.26), "+2,5 dB") // formata já quantizado
+    }
+}

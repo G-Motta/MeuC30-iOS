@@ -27,7 +27,11 @@ ligado, preset de EQ Bass boost, firmware v0.7.5 (mais recente).
 - Cenas ANC 8324 (`12 00 13 00 14 00 11 01`) exibidas como códigos
   brutos com o ativo destacado; nomes não inventados.
 
-## Correção
+## Correção e interface local do EQ
+
+- Encaixe/snap de 0,5 dB na faixa -6...+6, valor numérico por banda,
+  marcas a cada 1 dB, zero destacado, banda ativa com valor grande ao
+  arrastar e háptico leve por passo. Presets/sliders apenas locais.
 
 - Rótulo da última banda do EQ: `16K` (o formato anterior gerava
   "2e+01 k"), conforme print do app oficial.

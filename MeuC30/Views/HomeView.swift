@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct HomeView: View {
     var body: some View {
@@ -202,6 +203,31 @@ struct ANCView: View {
 
 struct EqualizerView: View {
     @EnvironmentObject private var appState: AppState
+    @State private var activeBandID: Int?
+
+    private func setBand(_ band: EQBand, to rawValue: Double) {
+        let snapped = EQModel.snapped(rawValue)
+        if appState.eqOffsets[band.id] != snapped {
+            appState.eqOffsets[band.id] = snapped
+            appState.markEQEdited()
+            // Feedback leve ao cruzar cada passo de 0,5 dB.
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
+    /// Marcas a cada 1 dB (-6...+6), com a linha do zero destacada.
+    private var tickMarks: some View {
+        HStack(spacing: 0) {
+            ForEach(-6...6, id: \.self) { db in
+                Rectangle()
+                    .fill(db == 0 ? Color.accentColor : Color.secondary.opacity(0.45))
+                    .frame(width: db == 0 ? 2 : 1, height: db == 0 ? 10 : 6)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
 
     var body: some View {
         NavigationStack {
@@ -219,20 +245,52 @@ struct EqualizerView: View {
                                 .buttonStyle(.bordered).font(.footnote)
                             }
                         }
-                        ForEach(EQModel.bands) { band in
-                            HStack {
+                        if let activeBandID,
+                           let band = EQModel.bands.first(where: { $0.id == activeBandID }) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(band.label)
-                                    .font(.caption.monospaced())
+                                    .font(.headline.monospaced())
+                                Text(EQModel.formattedDB(appState.eqOffsets[band.id]))
+                                    .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel("Banda \(band.label), \(EQModel.formattedDB(appState.eqOffsets[band.id]))")
+                        } else {
+                            Text("Arraste uma banda: encaixe de 0,5 dB, marcas a cada 1 dB.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                        }
+                        ForEach(EQModel.bands) { band in
+                            HStack(spacing: 8) {
+                                Text(band.label)
+                                    .font(.caption.monospaced().bold(activeBandID == band.id))
                                     .frame(width: 44, alignment: .trailing)
-                                Slider(value: Binding(
-                                    get: { appState.eqOffsets[band.id] },
-                                    set: { appState.eqOffsets[band.id] = $0; appState.markEQEdited() }
-                                ), in: EQModel.offsetRange, step: 0.5)
-                                Text(String(format: "%+.1f dB", appState.eqOffsets[band.id]))
-                                    .font(.caption.monospaced())
+                                VStack(spacing: 0) {
+                                    Slider(value: Binding(
+                                        get: { appState.eqOffsets[band.id] },
+                                        set: { setBand(band, to: $0) }
+                                    ), in: EQModel.offsetRange, step: EQModel.stepDB) { editing in
+                                        activeBandID = editing ? band.id : nil
+                                    }
+                                    tickMarks
+                                }
+                                Text(EQModel.formattedDB(appState.eqOffsets[band.id]))
+                                    .font(.caption.monospaced().bold(activeBandID == band.id))
                                     .frame(width: 64, alignment: .leading)
                             }
+                            .padding(.vertical, 2)
+                            .background(activeBandID == band.id ? Color.accentColor.opacity(0.12) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
                         }
+                        HStack {
+                            Text("-6 dB").font(.caption2).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("0").font(.caption2.bold()).foregroundStyle(Color.accentColor)
+                            Spacer()
+                            Text("+6 dB").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 52)
                         HStack {
                             Button("Restaurar padrão (local)") { appState.resetEQLocally() }
                                 .buttonStyle(.bordered)
@@ -241,7 +299,7 @@ struct EqualizerView: View {
                                 .buttonStyle(.borderedProminent)
                                 .disabled(true)
                         }
-                        BlockedNote(text: "Aplicar está desabilitado até o protocolo de EQ ser capturado do app oficial e testado banda a banda.")
+                        BlockedNote(text: "Aplicar está desabilitado até o comando de EQ ser validado neste aparelho. Os ajustes acima são apenas locais.")
                     }
                 }
                 .padding()
