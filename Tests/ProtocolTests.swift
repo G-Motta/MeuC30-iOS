@@ -868,34 +868,6 @@ final class V050Tests: XCTestCase {
 }
 
 final class V060Tests: XCTestCase {
-    func testBatterySnapshotRoundTripAndStale() throws {
-        let now = Date(timeIntervalSince1970: 1_000_000)
-        let snapshot = BatterySnapshot(leftPercent: 70, rightPercent: 69,
-                                       casePercent: 30, updatedAt: now)
-        let data = try JSONEncoder().encode(snapshot)
-        let decoded = try JSONDecoder().decode(BatterySnapshot.self, from: data)
-        XCTAssertEqual(decoded, snapshot)
-        XCTAssertFalse(snapshot.isStale(now: now.addingTimeInterval(60)))
-        XCTAssertTrue(snapshot.isStale(now: now.addingTimeInterval(16 * 60)))
-        // Sem horário = desatualizado; sem valor = indisponível.
-        let empty = BatterySnapshot(leftPercent: nil, rightPercent: nil,
-                                    casePercent: nil, updatedAt: nil)
-        XCTAssertTrue(empty.isStale(now: now))
-        XCTAssertFalse(empty.hasAnyValue)
-    }
-
-    func testBatterySnapshotInvalidPercentIsUnavailable() {
-        let snapshot = BatterySnapshot(leftPercent: 101, rightPercent: -1,
-                                       casePercent: 100, updatedAt: Date())
-        XCTAssertNil(snapshot.left)
-        XCTAssertNil(snapshot.right)
-        XCTAssertEqual(snapshot.case_, 100)
-        XCTAssertEqual(SharedBatteryBand.forPercent(70), .green)
-        XCTAssertEqual(SharedBatteryBand.forPercent(20), .yellow)
-        XCTAssertEqual(SharedBatteryBand.forPercent(19), .red)
-        XCTAssertNil(SharedBatteryBand.forPercent(nil))
-    }
-
     func testLowBatteryAlertsOnceAndRearmsAbove25() {
         var state = LowBatteryAlertState()
         XCTAssertFalse(state.evaluate(component: "Left", percent: 20))

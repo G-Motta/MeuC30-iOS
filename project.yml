@@ -17,17 +17,8 @@ targets:
       - path: MeuC30
         excludes:
           - "Assets.xcassets"
-      - path: Shared
       - path: MeuC30/Assets.xcassets
         buildPhase: resources
-    dependencies:
-      - target: MeuC30Widget
-        embed: true
-    entitlements:
-      path: MeuC30/MeuC30.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.gabriel.meuc30
     preBuildScripts:
       - name: Gerar icone do app
         basedOnDependencyAnalysis: false
@@ -64,44 +55,13 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.9"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.6.2"
-        CURRENT_PROJECT_VERSION: "19"
+        MARKETING_VERSION: "0.6.3"
+        CURRENT_PROJECT_VERSION: "20"
       configs:
         Release:
           STRIP_INSTALLED_PRODUCT: YES
           COPY_PHASE_STRIP: YES
           DEPLOYMENT_POSTPROCESSING: YES
-  # Widget de bateria (v0.6.0): extensão com bundle id próprio,
-  # App Group compartilhado com o app. No sideload com Apple ID
-  # gratuito a extensão consome um App ID/slot extra (limite de
-  # 3 apps) — documentado em docs/V0.6.0.md.
-  MeuC30Widget:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Widget
-      - path: Shared
-    entitlements:
-      path: Widget/MeuC30Widget.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.gabriel.meuc30
-    info:
-      path: Widget/Info.plist
-      properties:
-        CFBundleDisplayName: C30 Battery
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.meuc30.widget
-        TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_VERSION: "5.9"
-        MARKETING_VERSION: "0.6.2"
-        CURRENT_PROJECT_VERSION: "19"
-        SKIP_INSTALL: "YES"
   MeuC30Tests:
     type: bundle.unit-test
     platform: iOS
@@ -118,7 +78,6 @@ schemes:
     build:
       targets:
         MeuC30: all
-        MeuC30Widget: all
         MeuC30Tests: [test]
     run:
       config: Debug

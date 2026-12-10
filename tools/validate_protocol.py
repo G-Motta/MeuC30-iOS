@@ -519,21 +519,7 @@ def _():
 
 
 
-# v0.6.0: widget snapshot, alerta bateria baixa, curva EQ, reconexao.
-def snapshot_stale(updated_at, now, stale_after=15 * 60):
-    return updated_at is None or (now - updated_at) > stale_after
-
-def valid_percent(percent):
-    return percent if percent is not None and 0 <= percent <= 100 else None
-
-@test("widget: retrato desatualizado e percentual invalido")
-def _():
-    assert not snapshot_stale(1000, 1060)
-    assert snapshot_stale(1000, 1000 + 16 * 60)
-    assert snapshot_stale(None, 1000)
-    assert valid_percent(101) is None and valid_percent(-1) is None
-    assert valid_percent(100) == 100 and valid_percent(None) is None
-
+# v0.6.0: alerta bateria baixa, curva EQ, reconexao.
 class LowBattery:
     def __init__(self):
         self.notified = set()

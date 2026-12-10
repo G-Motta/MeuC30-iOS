@@ -26,3 +26,14 @@ enum DisplayVisibility {
     static func showsBattery(isReady: Bool) -> Bool { isReady }
     static func showsScene(mode: ANCMode?) -> Bool { mode == .anc }
 }
+
+/// Fração de preenchimento da barra contínua de bateria
+/// (v0.6.1, estilo Apple; movida de Shared/ na v0.6.3 com a
+/// remoção do widget): percentual válido vira 0–1; sem dado
+/// válido, 0 (barra vazia, nada inventado).
+enum BatteryBarFill {
+    static func fraction(percent: Int?) -> Double {
+        guard let percent, (0...100).contains(percent) else { return 0 }
+        return Double(percent) / 100.0
+    }
+}

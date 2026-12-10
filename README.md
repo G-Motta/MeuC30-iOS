@@ -1,4 +1,4 @@
-# SoundPEATS+ (Meu C30) v0.6.2 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
+# SoundPEATS+ (Meu C30) v0.6.3 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
 App nativo com UI em inglês (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
@@ -16,7 +16,9 @@ faixa e modelo C30 somente após conexão confirmada. Página
 única rolável estilo oficial, Equalizer expansível; SCENE só
 no modo ANC.
 Pull-to-refresh na página principal (puxar para baixo relê
-bateria/estados ou reconecta). Detalhes da v0.6.2 em
+bateria/estados ou reconecta). Sem widget/extensão desde a
+v0.6.3 (removido para recuperar o slot do sideload; ver
+`docs/V0.6.3.md`). Detalhes da v0.6.2 em
 `docs/V0.6.2.md` (v0.6.1 em `docs/V0.6.1.md`, v0.6.0 em
 `docs/V0.6.0.md`, v0.5.1 em
 `docs/V0.5.1.md`, v0.5.0 em
@@ -82,8 +84,9 @@ docs/               auditoria e roteiro de teste no aparelho
 2. Em **Actions**, rode o workflow: ele gera o projeto com XcodeGen, roda os
    testes unitários no simulador, compila para iPhone e guarda logs + IPA.
 3. O IPA gerado é **sem assinatura** e não instala direto: assine com seu
-   Apple ID gratuito via AltStore (Windows) ou SideStore (iPhone). Assinatura
-   gratuita vale 7 dias, até 3 apps. Com Mac/Xcode, use seu Personal Team.
+   Apple ID gratuito (uso atual: Sideloadly no Windows). Assinatura
+   gratuita vale 7 dias, até 3 apps — sem extensão, o SoundPEATS+
+   ocupa 1 slot só. Com Mac/Xcode, use seu Personal Team.
 4. Não coloque certificados nem segredos no repositório.
 
 ## Uso

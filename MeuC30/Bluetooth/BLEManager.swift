@@ -2,7 +2,6 @@ import Combine
 import CoreBluetooth
 import Foundation
 import UIKit
-import WidgetKit
 
 enum ConnectionState: Equatable {
     case idle
@@ -875,22 +874,6 @@ final class BLEManager: NSObject, ObservableObject {
         battery.markReadFailed(component, sessionID: battery.sessionID)
     }
 
-    /// Grava o retrato para o widget (App Group) só com valores
-    /// lidos nesta sessão; componente ainda não lido vai nil.
-    private func publishBatterySnapshot(date: Date) {
-        func sessionPercent(_ component: BatteryComponent) -> Int? {
-            let reading = battery.reading(for: component)
-            guard reading.sessionID == battery.sessionID else { return nil }
-            return reading.percent
-        }
-        BatteryShared.save(BatterySnapshot(
-            leftPercent: sessionPercent(.left),
-            rightPercent: sessionPercent(.right),
-            casePercent: sessionPercent(.case_),
-            updatedAt: date))
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
     private func drainQueue() {
         guard let peripheral, let characteristic = writeCharacteristic else { return }
         guard let item = queue.startNext() else {
@@ -1013,7 +996,6 @@ final class BLEManager: NSObject, ObservableObject {
                     command: packet.command, payload: packet.payload, date: packet.date)
                 lastUpdate = packet.date
                 logger.log("INFO", "Bateria \(component.label.lowercased()) atualizada: \(percent)% (\(source.label))")
-                publishBatterySnapshot(date: packet.date)
                 LowBatteryNotifier.shared.evaluate(component: component, percent: percent)
             case .rejected(let component, let reason):
                 batteryRejected = true

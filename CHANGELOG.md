@@ -1,5 +1,19 @@
 # Histórico de alterações
 
+## v0.6.3 — 2026-12-10 (SoundPEATS+, build 20)
+- **Widget de bateria removido** (extensão, App Group e
+  entitlements): no Sideloadly o App Group não é
+  provisionado, então o widget nunca recebia dados
+  (UNAVAILABLE) e ainda consumia um slot/App ID extra do
+  Apple ID gratuito. Gabriel escolheu remover para
+  recuperar o slot. Reinstalar por cima remove a extensão.
+- Barra cápsula de bateria preservada (`BatteryBarFill`
+  movida de `Shared/` para o app); pull-to-refresh,
+  Transparency em 1 linha, reconexão automática, gráfico
+  do EQ, notificação de bateria baixa e haptics intactos.
+- Sem alteração de BLE/protocolo/comandos. Detalhes em
+  docs/V0.6.3.md.
+
 ## v0.6.2 — 2026-12-10 (SoundPEATS+, build 19)
 - Pull-to-refresh na página principal: puxar para baixo relê
   bateria + estado dos controles se conectado (mesmos GETs
