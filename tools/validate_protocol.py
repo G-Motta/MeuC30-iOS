@@ -606,6 +606,22 @@ def _():
     assert battery_bar_fraction(-1) == 0
 
 
+# v0.6.2: politica do pull-to-refresh.
+def pull_refresh_action(ready, busy, known):
+    if ready:
+        return "reread"
+    if busy:
+        return "waitBusy"
+    return "reconnectKnown" if known else "scan"
+
+@test("pull-to-refresh: politica")
+def _():
+    assert pull_refresh_action(True, False, True) == "reread"
+    assert pull_refresh_action(True, False, False) == "reread"
+    assert pull_refresh_action(False, True, True) == "waitBusy"
+    assert pull_refresh_action(False, False, True) == "reconnectKnown"
+    assert pull_refresh_action(False, False, False) == "scan"
+
 failed=0
 for name,fn in tests:
     try:

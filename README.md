@@ -1,4 +1,4 @@
-# SoundPEATS+ (Meu C30) v0.6.1 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
+# SoundPEATS+ (Meu C30) v0.6.2 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
 App nativo com UI em inglês (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
@@ -15,8 +15,10 @@ Controls. Tela inicial com foto dos fones, bateria colorida por
 faixa e modelo C30 somente após conexão confirmada. Página
 única rolável estilo oficial, Equalizer expansível; SCENE só
 no modo ANC.
-Detalhes da v0.6.1 em `docs/V0.6.1.md` (v0.6.0 em
-`docs/V0.6.0.md` (v0.5.1 em
+Pull-to-refresh na página principal (puxar para baixo relê
+bateria/estados ou reconecta). Detalhes da v0.6.2 em
+`docs/V0.6.2.md` (v0.6.1 em `docs/V0.6.1.md`, v0.6.0 em
+`docs/V0.6.0.md`, v0.5.1 em
 `docs/V0.5.1.md`, v0.5.0 em
 `docs/V0.5.0.md`, v0.4.0 em `docs/V0.4.0_FINAL.md`).
 

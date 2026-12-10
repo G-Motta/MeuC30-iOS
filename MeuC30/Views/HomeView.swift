@@ -107,6 +107,14 @@ struct StartView: View {
                 .padding(.vertical, NSpace.xl)
                 .animation(.easeInOut(duration: 0.35), value: ble.isReady)
             }
+            // Pull-to-refresh (v0.6.2): puxar para baixo relê
+            // bateria/estados se conectado, ou procura/reconecta
+            // se desconectado. O spinner só encerra quando a
+            // releitura/conexão assenta (ver BLEManager).
+            .refreshable {
+                await ble.pullToRefresh()
+            }
+            .tint(NColor.white)
             .navigationBarHidden(true)
             .nScreen()
             // Fundo preto fixo sob a barra de status: o conteúdo rolável

@@ -957,3 +957,28 @@ final class V061Tests: XCTestCase {
         XCTAssertEqual(BatteryBarFill.fraction(percent: -1), 0)
     }
 }
+
+final class V062Tests: XCTestCase {
+    func testPullRefreshPolicy() {
+        // Conectado: relê bateria + estados.
+        XCTAssertEqual(PullRefreshPolicy.action(
+            isReady: true, isBusyConnectingOrScanning: false,
+            hasKnownPeripheral: true), .reread)
+        XCTAssertEqual(PullRefreshPolicy.action(
+            isReady: true, isBusyConnectingOrScanning: false,
+            hasKnownPeripheral: false), .reread)
+        // Conexão/varredura em andamento: só aguarda assentar.
+        XCTAssertEqual(PullRefreshPolicy.action(
+            isReady: false, isBusyConnectingOrScanning: true,
+            hasKnownPeripheral: true), .waitBusy)
+        // Desconectado com periférico conhecido: reconecta nele
+        // (gesto explícito pode procurar após desconexão manual).
+        XCTAssertEqual(PullRefreshPolicy.action(
+            isReady: false, isBusyConnectingOrScanning: false,
+            hasKnownPeripheral: true), .reconnectKnown)
+        // Sem conexão anterior: procura.
+        XCTAssertEqual(PullRefreshPolicy.action(
+            isReady: false, isBusyConnectingOrScanning: false,
+            hasKnownPeripheral: false), .scan)
+    }
+}

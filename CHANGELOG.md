@@ -1,5 +1,13 @@
 # Histórico de alterações
 
+## v0.6.2 — 2026-12-10 (SoundPEATS+, build 19)
+- Pull-to-refresh na página principal: puxar para baixo relê
+  bateria + estado dos controles se conectado (mesmos GETs
+  validados, spinner até a fila esvaziar) ou
+  procura/reconecta ao periférico conhecido se desconectado.
+  Sem comando novo, sem SET repetido. Detalhes em
+  docs/V0.6.2.md.
+
 ## v0.6.1 — 2026-12-10 (SoundPEATS+, build 18)
 - Chip de modo "Transparency" em uma linha só (fonte encolhe,
   sem quebrar a palavra); presets/cenas seguem com 2 linhas.

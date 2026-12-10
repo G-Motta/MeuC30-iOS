@@ -773,6 +773,101 @@ final class BLEManager: NSObject, ObservableObject {
         enqueueBatteryReads(source: .manual, includeFirmware: false)
     }
 
+    /// Pull-to-refresh (v0.6.2): puxar para baixo na página
+    /// principal. Conectado, relê bateria + estado dos controles
+    /// com os mesmos GETs validados (firmware 0309, baterias
+    /// 0306/0307/0323, estados 0310/0324/0312/0319/0364/03AA)
+    /// pela fila existente e só retorna quando a fila esvazia,
+    /// para o spinner encerrar no fim real da releitura.
+    /// Desconectado, procura/reconecta ao periférico conhecido —
+    /// o gesto explícito pode procurar mesmo após desconexão
+    /// manual. Nenhum SET é repetido, nenhum dado é inventado e
+    /// a exclusão mútua com diagnóstico/envios é respeitada:
+    /// com trabalho em andamento, aguarda a fila antes de reler.
+    @MainActor
+    func pullToRefresh() async {
+        let busy: Bool = {
+            switch connectionState {
+            case .scanning, .connecting, .discovering,
+                 .configuringNotifications:
+                return true
+            case .idle, .failed, .ready:
+                return false
+            }
+        }()
+        switch PullRefreshPolicy.action(
+            isReady: isReady,
+            isBusyConnectingOrScanning: busy,
+            hasKnownPeripheral: knownPeripheralUUID != nil) {
+        case .reread:
+            logger.log("INFO", "Pull-to-refresh: relendo bateria e estados")
+            await waitForQueueIdle(timeout: 30)
+            if canRefreshBattery {
+                enqueueBatteryReads(source: .manual, includeFirmware: true)
+                scheduleBatteryPoll()
+                await waitForQueueIdle(timeout: 30)
+            }
+        case .waitBusy:
+            logger.log("INFO", "Pull-to-refresh: conexão/varredura em andamento, aguardando")
+            await waitForConnectionSettled(timeout: 20)
+            if isReady {
+                await waitForQueueIdle(timeout: 30)
+            }
+        case .reconnectKnown:
+            logger.log("INFO", "Pull-to-refresh: reconectando ao periférico conhecido")
+            userDisconnectedManually = false
+            if let knownID = knownPeripheralUUID,
+               let known = central.retrievePeripherals(
+                   withIdentifiers: [knownID]).first {
+                connect(to: DiscoveredDevice(
+                    id: known.identifier, name: known.name ?? "C30",
+                    candidateReason: "periférico conhecido", rssi: 0,
+                    peripheral: known), manual: true)
+            } else {
+                autoReconnectPending = true
+                startScan(autoReconnect: true)
+            }
+            await waitForConnectionSettled(timeout: 20)
+            if isReady {
+                await waitForQueueIdle(timeout: 30)
+            }
+        case .scan:
+            logger.log("INFO", "Pull-to-refresh: procurando o C30")
+            startScan()
+            await waitForConnectionSettled(timeout: 20)
+            if isReady {
+                await waitForQueueIdle(timeout: 30)
+            }
+        }
+    }
+
+    /// Aguarda a fila esvaziar (respostas/timeouts dos GETs),
+    /// com teto para o spinner nunca travar.
+    @MainActor
+    private func waitForQueueIdle(timeout: TimeInterval) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !queue.isIdle, Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    /// Aguarda a conexão assentar (ready/falha/ocioso), com teto;
+    /// a procura/conexão em si continua pelos timers existentes
+    /// mesmo se o spinner encerrar antes.
+    @MainActor
+    private func waitForConnectionSettled(timeout: TimeInterval) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline, !Task.isCancelled {
+            switch connectionState {
+            case .ready, .failed, .idle:
+                return
+            case .scanning, .connecting, .discovering,
+                 .configuringNotifications:
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+    }
+
     /// Timeout/erro de uma leitura de bateria: sem leitura válida
     /// nesta sessão, o componente fica indisponível (sem inventar).
     private func noteBatteryReadFailed(_ item: DiagnosticQueue.Item) {
