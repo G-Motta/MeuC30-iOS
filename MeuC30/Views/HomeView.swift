@@ -406,7 +406,8 @@ struct ANCView: View {
                 ForEach([ANCMode.normal, .transparency, .anc], id: \.rawValue) { mode in
                     NChip(title: mode.label,
                           isSelected: mode == currentMode,
-                          expanded: true) {
+                          expanded: true,
+                          singleLine: true) {
                         ble.setANCMode(mode)
                     }
                     .disabled(!ble.canSetANCMode)

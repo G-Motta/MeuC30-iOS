@@ -945,3 +945,15 @@ final class V060Tests: XCTestCase {
         XCTAssertFalse(attempt(attempted: true))
     }
 }
+
+final class V061Tests: XCTestCase {
+    func testBatteryBarFillFraction() {
+        XCTAssertEqual(BatteryBarFill.fraction(percent: 100), 1)
+        XCTAssertEqual(BatteryBarFill.fraction(percent: 70), 0.7, accuracy: 0.001)
+        XCTAssertEqual(BatteryBarFill.fraction(percent: 0), 0)
+        // Sem dado válido: barra vazia, nada inventado.
+        XCTAssertEqual(BatteryBarFill.fraction(percent: nil), 0)
+        XCTAssertEqual(BatteryBarFill.fraction(percent: 101), 0)
+        XCTAssertEqual(BatteryBarFill.fraction(percent: -1), 0)
+    }
+}

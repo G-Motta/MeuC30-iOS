@@ -75,9 +75,8 @@ struct BatteryWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color.black)
         .foregroundStyle(Color.white)
+        .widgetContainerBackground()
     }
 
     private var header: some View {
@@ -106,22 +105,29 @@ struct BatteryWidgetView: View {
         }
     }
 
+    /// Barra contínua arredondada estilo Apple (v0.6.1),
+    /// igual à do app. Sem dado válido: vazia.
     private func bar(percent: Int?) -> some View {
-        let filled = percent.map { Int((Double($0) / 10.0).rounded()) } ?? 0
         let color: Color
         switch SharedBatteryBand.forPercent(percent) {
         case .green: color = Color(red: 0.133, green: 0.773, blue: 0.369)
         case .yellow: color = Color(red: 1, green: 0.780, blue: 0)
         case .red: color = Color(red: 0.784, green: 0.063, blue: 0.180)
-        case nil: color = Color.white.opacity(0.12)
+        case nil: color = Color.clear
         }
-        return HStack(spacing: 2) {
-            ForEach(0..<10, id: \.self) { index in
-                Rectangle()
-                    .fill(index < filled ? color : Color.white.opacity(0.12))
-                    .frame(height: 10)
+        let fraction = BatteryBarFill.fraction(percent: percent)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.12))
+                if fraction > 0 {
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(geo.size.height,
+                                          geo.size.width * fraction))
+                }
             }
         }
+        .frame(height: 8)
     }
 
     private func footer(_ snapshot: BatterySnapshot) -> some View {
@@ -133,5 +139,20 @@ struct BatteryWidgetView: View {
             .font(.system(size: 10, design: .monospaced))
             .foregroundStyle(stale ? Color(red: 1, green: 0.780, blue: 0)
                                    : Color(white: 0.7))
+    }
+}
+
+/// Fundo do widget (v0.6.1): adota a containerBackground API
+/// no iOS 17+ (remove o aviso "Please adopt containerBackground
+/// API" e usa as margens do sistema); no iOS 16 mantém o
+/// fundo preto com padding próprio. Fundo preto do tema nos dois.
+extension View {
+    @ViewBuilder
+    func widgetContainerBackground() -> some View {
+        if #available(iOS 17.0, *) {
+            containerBackground(for: .widget) { Color.black }
+        } else {
+            padding(14).background(Color.black)
+        }
     }
 }

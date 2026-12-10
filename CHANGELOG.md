@@ -1,5 +1,16 @@
 # Histórico de alterações
 
+## v0.6.1 — 2026-12-10 (SoundPEATS+, build 18)
+- Chip de modo "Transparency" em uma linha só (fonte encolhe,
+  sem quebrar a palavra); presets/cenas seguem com 2 linhas.
+- Barra de bateria contínua arredondada estilo Apple (cápsula
+  proporcional) no app e no widget, substituindo os segmentos;
+  cores por faixa e percentual mantidos, sem dado = vazia.
+- Widget adota `containerBackground` (iOS 17+, fallback iOS 16),
+  removendo o aviso "Please adopt containerBackground API".
+- Sem alteração de BLE/protocolo/comandos. Detalhes em
+  docs/V0.6.1.md.
+
 ## v0.6.0 — 2026-12-10 (SoundPEATS+, build 17)
 - Widget de bateria (WidgetKit): extensão
   `com.gabriel.meuc30.widget` + App Group; retrato honesto

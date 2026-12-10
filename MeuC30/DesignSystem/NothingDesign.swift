@@ -165,6 +165,10 @@ struct NChip: View {
     let title: String
     let isSelected: Bool
     var expanded: Bool = false
+    /// Uma linha só, encolhendo a fonte em vez de quebrar a
+    /// palavra (v0.6.1: "Transparency" nos chips de modo).
+    /// Presets/cenas seguem com até 2 linhas.
+    var singleLine: Bool = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
@@ -174,14 +178,15 @@ struct NChip: View {
         let border: Color = isSelected ? NColor.white : NColor.windowGrey.opacity(0.6)
         Button(action: action) {
             Text(title)
-                .font(NFont.mono(13, weight: isSelected ? .bold : .regular))
+                .font(NFont.mono(singleLine ? 12 : 13,
+                                 weight: isSelected ? .bold : .regular))
                 .foregroundStyle(foreground)
-                .lineLimit(2)
+                .lineLimit(singleLine ? 1 : 2)
                 .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.9)
+                .minimumScaleFactor(singleLine ? 0.55 : 0.9)
                 .frame(maxWidth: expanded ? .infinity : nil,
                        minHeight: expanded ? 48 : nil)
-                .padding(.horizontal, NSpace.sm)
+                .padding(.horizontal, singleLine ? NSpace.xs : NSpace.sm)
                 .background(background)
                 .overlay(Rectangle().stroke(border, lineWidth: 1))
         }
@@ -220,40 +225,41 @@ struct NListTile: View {
     }
 }
 
-/// Barra de bateria segmentada (10 segmentos). Percentual nil =
-/// sem leitura confiável: segmentos vazios, nenhum número inventado.
-/// Cor por faixa oficial (v0.5.0): verde 70–100, amarelo 20–69,
+/// Barra de bateria contínua estilo Apple (v0.6.1): cápsula
+/// arredondada com preenchimento proporcional ao percentual,
+/// substituindo os 10 segmentos. Percentual nil = sem leitura
+/// confiável: barra vazia, nenhum número inventado. Cor por
+/// faixa oficial (v0.5.0): verde 70–100, amarelo 20–69,
 /// vermelho abaixo de 20 (BatteryLevelBand).
 struct NBatteryBar: View {
     let percent: Int?
     var dimmed: Bool = false
 
-    private var filledSegments: Int {
-        guard let percent else { return 0 }
-        return Int((Double(percent) / 10.0).rounded())
+    private var bandColor: Color {
+        switch BatteryLevelBand.forPercent(percent) {
+        case .green: return NColor.green
+        case .yellow: return NColor.yellow
+        case .red: return NColor.red
+        case nil: return Color.clear
+        }
     }
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<10, id: \.self) { index in
-                segment(index)
+        GeometryReader { geo in
+            let fraction = BatteryBarFill.fraction(percent: percent)
+            ZStack(alignment: .leading) {
+                Capsule().fill(NColor.faint)
+                if fraction > 0 {
+                    Capsule()
+                        .fill(bandColor)
+                        .frame(width: max(geo.size.height,
+                                          geo.size.width * fraction))
+                }
             }
         }
+        .frame(height: 10)
         .opacity(dimmed ? 0.45 : 1)
         .animation(.easeInOut(duration: 0.35), value: percent)
         .accessibilityHidden(true)
-    }
-
-    private func segment(_ index: Int) -> some View {
-        let isFilled: Bool = index < filledSegments
-        let bandColor: Color
-        switch BatteryLevelBand.forPercent(percent) {
-        case .green: bandColor = NColor.green
-        case .yellow: bandColor = NColor.yellow
-        case .red: bandColor = NColor.red
-        case nil: bandColor = NColor.faint
-        }
-        let fill: Color = isFilled ? bandColor : NColor.faint
-        return Rectangle().fill(fill).frame(height: 14)
     }
 }

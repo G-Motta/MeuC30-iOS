@@ -46,6 +46,16 @@ enum SharedBatteryBand: Equatable {
     }
 }
 
+/// Fração de preenchimento da barra contínua de bateria
+/// (v0.6.1, estilo Apple): percentual válido vira 0–1;
+/// sem dado válido, 0 (barra vazia, nada inventado).
+enum BatteryBarFill {
+    static func fraction(percent: Int?) -> Double {
+        guard let percent, (0...100).contains(percent) else { return 0 }
+        return Double(percent) / 100.0
+    }
+}
+
 /// Último estado válido conhecido pelo app. Componente sem
 /// leitura válida nesta sessão vai como nil (indisponível),
 /// nunca com valor de sessão antiga fingindo ser atual.

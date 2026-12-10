@@ -590,6 +590,22 @@ def _():
     assert not should_auto_reconnect(True, False, False, False, True)
 
 
+# v0.6.1: fracao da barra continua de bateria.
+def battery_bar_fraction(percent):
+    if percent is None or not (0 <= percent <= 100):
+        return 0
+    return percent / 100.0
+
+@test("bateria: fracao da barra continua, invalido vazio")
+def _():
+    assert battery_bar_fraction(100) == 1
+    assert abs(battery_bar_fraction(70) - 0.7) < 0.001
+    assert battery_bar_fraction(0) == 0
+    assert battery_bar_fraction(None) == 0
+    assert battery_bar_fraction(101) == 0
+    assert battery_bar_fraction(-1) == 0
+
+
 failed=0
 for name,fn in tests:
     try:
