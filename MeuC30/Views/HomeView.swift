@@ -279,7 +279,9 @@ struct ANCSceneChip: View {
         let background: Color = scene.isActive
             ? Color.accentColor.opacity(0.25)
             : Color.secondary.opacity(0.12)
-        let font: Font = .footnote.monospaced().bold(scene.isActive)
+        let font: Font = scene.isActive
+            ? Font.footnote.monospaced().bold()
+            : Font.footnote.monospaced()
         Text(scene.codeHex)
             .font(font)
             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -422,7 +424,9 @@ struct EQBandRow: View {
     let onEditing: (Bool) -> Void
 
     var body: some View {
-        let labelFont: Font = .caption.monospaced().bold(isActive)
+        let labelFont: Font = isActive
+            ? Font.caption.monospaced().bold()
+            : Font.caption.monospaced()
         let background: Color = isActive ? Color.accentColor.opacity(0.12) : Color.clear
         HStack(spacing: 8) {
             Text(band.label)
