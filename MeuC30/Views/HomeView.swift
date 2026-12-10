@@ -13,15 +13,62 @@ struct HomeView: View {
         TabView {
             StartView()
                 .tabItem { Label("Home", systemImage: "house") }
-            ANCView()
-                .tabItem { Label("ANC", systemImage: "ear") }
-            EqualizerView()
-                .tabItem { Label("EQ", systemImage: "waveform") }
-            ControlsView()
+            DeviceView()
                 .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
         }
         .toolbarBackground(NColor.black, for: .tabBar)
         .toolbarColorScheme(.dark, for: .tabBar)
+    }
+}
+
+/// Página única do fone (v0.5.0): seletor ANC | EQ | Controls no
+/// topo trocando o conteúdo, sem abas separadas. Trocar de seção
+/// não envia comando BLE; bindings/funções preservados.
+struct DeviceView: View {
+    private enum Section: String, CaseIterable {
+        case anc = "ANC"
+        case eq = "EQ"
+        case controls = "Controls"
+    }
+
+    @State private var section: Section = .anc
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: NSpace.xl) {
+                    ScreenHeader(title: "SoundPEATS+")
+                    selector
+                    content
+                }
+                .padding(.horizontal, NSpace.margin)
+                .padding(.vertical, NSpace.xl)
+                .animation(.easeInOut(duration: 0.25), value: section)
+            }
+            .navigationBarHidden(true)
+            .nScreen()
+        }
+    }
+
+    private var selector: some View {
+        HStack(spacing: NSpace.sm) {
+            ForEach(Section.allCases, id: \.rawValue) { item in
+                NChip(title: item.rawValue,
+                      isSelected: section == item,
+                      expanded: true) {
+                    section = item
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch section {
+        case .anc: ANCView()
+        case .eq: EqualizerView()
+        case .controls: ControlsView()
+        }
     }
 }
 
@@ -96,29 +143,45 @@ struct StartView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: NSpace.xl) {
                     header
-                    EarbudsHero(isReady: ble.isReady)
-                    batterySection
+                    if DisplayVisibility.showsConnectedContent(isReady: ble.isReady) {
+                        connectedContent
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
                     connectionSection
                 }
                 .padding(.horizontal, NSpace.margin)
                 .padding(.vertical, NSpace.xl)
+                .animation(.easeInOut(duration: 0.35), value: ble.isReady)
             }
             .navigationBarHidden(true)
             .nScreen()
         }
     }
 
+    /// Hero + bateria: só após conexão BLE real confirmada
+    /// (ready/notify). Desconectado, nada disto aparece — nenhum
+    /// valor antigo é exibido como atual (v0.5.0).
+    private var connectedContent: some View {
+        VStack(alignment: .leading, spacing: NSpace.xl) {
+            EarbudsHero()
+            batterySection
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: NSpace.sm) {
             HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
-                Text("NOTHING X")
+                Text("SOUNDPEATS+")
                     .font(NFont.mono(24, weight: .bold))
                     .tracking(2)
                 Circle().fill(NColor.red).frame(width: 8, height: 8)
                 Spacer()
-                Text("SOUNDPEATS")
-                    .font(NFont.label(10)).tracking(2)
-                    .foregroundStyle(NColor.windowGrey)
+                if DisplayVisibility.showsModel(isReady: ble.isReady) {
+                    Text("C30")
+                        .font(NFont.label(12)).tracking(2)
+                        .foregroundStyle(NColor.windowGrey)
+                        .transition(.opacity)
+                }
             }
             NDivider()
             connectionStateLine
@@ -165,7 +228,7 @@ struct StartView: View {
 
     @ViewBuilder
     private var firmwareRow: some View {
-        if let version = firmwareVersion {
+        if ble.isReady, let version = firmwareVersion {
             NSpecRow(label: "Firmware", value: version)
         }
     }
@@ -203,31 +266,23 @@ struct StartView: View {
             BatteryRow(component: .left)
             BatteryRow(component: .right)
             BatteryRow(component: .case_)
-            NButton(title: "Refresh battery") { ble.refreshBattery() }
-                .disabled(!ble.canRefreshBattery)
         }
     }
 }
 
 
 /// Hero da tela inicial: foto dos fones do Gabriel em PNG
-/// transparente (verificado: alpha 0 nos cantos), flutuando direto
-/// sobre o fundo preto — sem painel nem brilho radial (v0.4.0; o
-/// retângulo fosco era o gradiente, não a imagem). Grande em
-/// destaque quando conectado, menor/esmaecida desconectado.
+/// transparente, flutuando direto sobre o fundo preto. Só é
+/// renderizado após conexão BLE real confirmada (v0.5.0); a
+/// transição suave de aparecer/desaparecer fica no StartView.
 struct EarbudsHero: View {
-    let isReady: Bool
-
     var body: some View {
         Image("EarbudsHero")
             .resizable()
             .scaledToFit()
-            .frame(maxHeight: isReady ? 300 : 190)
-            .opacity(isReady ? 1 : 0.45)
-            .saturation(isReady ? 1 : 0.4)
+            .frame(maxHeight: 300)
             .frame(maxWidth: .infinity)
-            .frame(height: isReady ? 320 : 210)
-            .animation(.easeInOut(duration: 0.35), value: isReady)
+            .frame(height: 320)
             .accessibilityHidden(true)
     }
 }
@@ -306,20 +361,15 @@ struct ANCView: View {
     @EnvironmentObject private var ble: BLEManager
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: NSpace.xl) {
-                    ScreenHeader(title: "ANC")
-                    modeSection
-                    sceneSection
-                    statusLine
-                }
-                .padding(.horizontal, NSpace.margin)
-                .padding(.vertical, NSpace.xl)
+        VStack(alignment: .leading, spacing: NSpace.xl) {
+            modeSection
+            if DisplayVisibility.showsScene(mode: currentMode) {
+                sceneSection
+                    .transition(.opacity)
             }
-            .navigationBarHidden(true)
-            .nScreen()
+            statusLine
         }
+        .animation(.easeInOut(duration: 0.25), value: currentMode)
     }
 
     private var currentMode: ANCMode? {
@@ -330,7 +380,7 @@ struct ANCView: View {
         VStack(alignment: .leading, spacing: NSpace.md) {
             NSectionLabel(text: "Mode")
             HStack(spacing: NSpace.sm) {
-                ForEach(ANCMode.allCases, id: \.rawValue) { mode in
+                ForEach([ANCMode.anc, .normal, .transparency], id: \.rawValue) { mode in
                     NChip(title: mode.label,
                           isSelected: mode == currentMode,
                           expanded: true) {
@@ -429,20 +479,11 @@ struct EqualizerView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: NSpace.xl) {
-                    ScreenHeader(title: "EQ")
-                    presetSection
-                    bandSection
-                    eqActions
-                    statusLine
-                }
-                .padding(.horizontal, NSpace.margin)
-                .padding(.vertical, NSpace.xl)
-            }
-            .navigationBarHidden(true)
-            .nScreen()
+        VStack(alignment: .leading, spacing: NSpace.xl) {
+            presetSection
+            bandSection
+            eqActions
+            statusLine
         }
     }
 
@@ -651,25 +692,16 @@ struct ControlsView: View {
     @State private var promptVolumeDraft: Double = 45
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: NSpace.xl) {
-                    ScreenHeader(title: "Controls")
-                    touchSection
-                    promptVolumeSection
-                    adaptiveSection
-                    gesturesSection
-                    statusLine
-                    diagnosticsLink
-                }
-                .padding(.horizontal, NSpace.margin)
-                .padding(.vertical, NSpace.xl)
-            }
-            .navigationBarHidden(true)
-            .nScreen()
-            .onAppear { syncPromptVolumeDraft() }
-            .onChange(of: ble.observed[0x8319]?.payload) { _ in syncPromptVolumeDraft() }
+        VStack(alignment: .leading, spacing: NSpace.xl) {
+            touchSection
+            promptVolumeSection
+            adaptiveSection
+            gesturesSection
+            statusLine
+            diagnosticsLink
         }
+        .onAppear { syncPromptVolumeDraft() }
+        .onChange(of: ble.observed[0x8319]?.payload) { _ in syncPromptVolumeDraft() }
     }
 
     private func syncPromptVolumeDraft() {

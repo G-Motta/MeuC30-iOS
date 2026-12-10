@@ -835,3 +835,34 @@ final class V040Tests: XCTestCase {
         XCTAssertFalse(unknown.contains("01 02 03"))
     }
 }
+
+final class V050Tests: XCTestCase {
+    func testBatteryLevelBandBoundaries() {
+        XCTAssertEqual(BatteryLevelBand.forPercent(100), .green)
+        XCTAssertEqual(BatteryLevelBand.forPercent(70), .green)
+        XCTAssertEqual(BatteryLevelBand.forPercent(69), .yellow)
+        XCTAssertEqual(BatteryLevelBand.forPercent(20), .yellow)
+        XCTAssertEqual(BatteryLevelBand.forPercent(19), .red)
+        XCTAssertEqual(BatteryLevelBand.forPercent(0), .red)
+        // Sem dado válido, nenhuma faixa (nada inventado).
+        XCTAssertNil(BatteryLevelBand.forPercent(nil))
+        XCTAssertNil(BatteryLevelBand.forPercent(101))
+        XCTAssertNil(BatteryLevelBand.forPercent(-1))
+    }
+
+    func testConnectedContentOnlyWhenReady() {
+        XCTAssertTrue(DisplayVisibility.showsConnectedContent(isReady: true))
+        XCTAssertFalse(DisplayVisibility.showsConnectedContent(isReady: false))
+        XCTAssertTrue(DisplayVisibility.showsModel(isReady: true))
+        XCTAssertFalse(DisplayVisibility.showsModel(isReady: false))
+        XCTAssertTrue(DisplayVisibility.showsBattery(isReady: true))
+        XCTAssertFalse(DisplayVisibility.showsBattery(isReady: false))
+    }
+
+    func testSceneOnlyInANCMode() {
+        XCTAssertTrue(DisplayVisibility.showsScene(mode: .anc))
+        XCTAssertFalse(DisplayVisibility.showsScene(mode: .normal))
+        XCTAssertFalse(DisplayVisibility.showsScene(mode: .transparency))
+        XCTAssertFalse(DisplayVisibility.showsScene(mode: nil))
+    }
+}

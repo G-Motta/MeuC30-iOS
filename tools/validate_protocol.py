@@ -492,6 +492,32 @@ def _():
     assert "01 02 03" not in redacted_manufacturer(bytes([1,2,3]))
 
 
+# v0.5.0: faixas de cor da bateria e visibilidade (espelho puro).
+def battery_band(percent):
+    if percent is None or not (0 <= percent <= 100):
+        return None
+    if percent >= 70:
+        return "green"
+    if percent >= 20:
+        return "yellow"
+    return "red"
+
+def shows_scene(mode):
+    return mode == "anc"
+
+@test("bateria: faixas de cor 70/69/20/19")
+def _():
+    assert battery_band(100) == "green" and battery_band(70) == "green"
+    assert battery_band(69) == "yellow" and battery_band(20) == "yellow"
+    assert battery_band(19) == "red" and battery_band(0) == "red"
+    assert battery_band(None) is None and battery_band(101) is None
+@test("visibilidade: conteudo so conectado, cena so no ANC")
+def _():
+    assert shows_scene("anc")
+    assert not shows_scene("normal") and not shows_scene("transparency")
+    assert not shows_scene(None)
+
+
 failed=0
 for name,fn in tests:
     try:

@@ -40,10 +40,10 @@ targets:
     info:
       path: MeuC30/Info.plist
       properties:
-        CFBundleDisplayName: Nothing X
+        CFBundleDisplayName: SoundPEATS+
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSBluetoothAlwaysUsageDescription: Nothing X uses Bluetooth to control your SOUNDPEATS C30 earbuds.
+        NSBluetoothAlwaysUsageDescription: SoundPEATS+ uses Bluetooth to control your SOUNDPEATS C30 earbuds.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -55,8 +55,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.9"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.4.0"
-        CURRENT_PROJECT_VERSION: "14"
+        MARKETING_VERSION: "0.5.0"
+        CURRENT_PROJECT_VERSION: "15"
       configs:
         Release:
           STRIP_INSTALLED_PRODUCT: YES

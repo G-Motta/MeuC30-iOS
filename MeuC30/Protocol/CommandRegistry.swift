@@ -46,7 +46,7 @@ enum CommandRegistry {
               expectedReply: "8324 + pares (código, ativo); 12 Indoor, 13 Outdoor, 14 Traffic, 11 Adaptive",
               capturedReply: "cenas 12/13/14 confirmadas por releitura; Adaptive oficial => 11 ativo (2026-12-10)", status: .untested),
         .init(id: "anc-env", name: "Adaptive ANC", getCommand: 0x0364, setCommand: 0x0365,
-              payloadDescription: "SET 0365 documentado (0/1) na sequência da cena + releituras 0364/0324; diferencial oficial confirmado neste aparelho (2026-12-10), envio pelo Nothing X a testar",
+              payloadDescription: "SET 0365 documentado (0/1) na sequência da cena + releituras 0364/0324; diferencial oficial confirmado neste aparelho (2026-12-10), envio pelo app a testar",
               expectedReply: "8364 + [status, valor]",
               capturedReply: "00 00 desligado; 00 01 com Adaptive ligado no oficial", status: .untested),
         .init(id: "custom-keys", name: "Gestures (read-only)", getCommand: 0x03AA, setCommand: nil,

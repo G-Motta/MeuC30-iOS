@@ -145,7 +145,10 @@ final class BLEManager: NSObject, ObservableObject {
             .sink { [weak self] _ in
                 guard let self, self.isReady else { return }
                 self.battery.refresh()
-                self.scheduleBatteryPoll()
+                // v0.5.0: ao voltar ao primeiro plano, lê já (se a
+                // fila estiver livre) em vez de esperar o próximo
+                // ciclo — antes só remarcava o timer.
+                self.attemptBatteryPoll()
             }
             .store(in: &cancellables)
     }
@@ -570,9 +573,19 @@ final class BLEManager: NSObject, ObservableObject {
     // MARK: - Bateria (módulo BatteryMonitor, v0.2.7)
     //
     // Só GETs já validados (firmware 0309 + baterias 0306/0307/0323),
-    // pela fila existente. Leitura automática ao ficar ready, polling
-    // de 90s em primeiro plano com fila ociosa, e botão manual.
-    // Nenhum comando novo, nenhuma escrita desconhecida.
+    // pela fila existente. Leitura automática ao ficar ready e
+    // polling em primeiro plano com fila ociosa. Nenhum comando
+    // novo, nenhuma escrita desconhecida.
+    //
+    // v0.5.0 — por que parecia precisar de refresh manual: o ciclo
+    // era de 90s e, se a fila estivesse ocupada no instante do
+    // tick, a leitura era pulada e só tentava de novo 90s depois
+    // (até ~3 min sem atualizar); voltar ao primeiro plano também
+    // não lia, só remarcava. Agora: ciclo de 60s, retry curto de
+    // 15s quando a fila está ocupada e leitura imediata ao voltar
+    // ao primeiro plano. Três GETs curtos por minuto não sobrecarregam
+    // a conexão nem o fone; notificações espontâneas continuam
+    // atualizando a UI na hora.
 
     /// specID -> componente, para leituras de bateria enfileiradas
     /// (automáticas/manuais) e para as do diagnóstico (battery-a/b/c).
@@ -626,16 +639,35 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     /// Ao ficar ready: firmware + 3 baterias, sem precisar do
-    /// diagnóstico manual. Depois, polling de 90s.
+    /// diagnóstico manual. Depois, polling de 60s.
     private func startBatteryMonitoring() {
         guard !batteryMonitoringActive else { return }
         batteryMonitoringActive = true
-        if queue.isIdle, !isRunningDiagnostics,
-           !ancModeSendState.isInProgress, !eqSendState.isInProgress,
-           !controlSendInProgress {
+        if canPollBattery {
             enqueueBatteryReads(source: .periodic, includeFirmware: true)
+            scheduleBatteryPoll()
+        } else {
+            scheduleBatteryPoll(after: 15)
         }
-        scheduleBatteryPoll()
+    }
+
+    private var canPollBattery: Bool {
+        isReady && queue.isIdle && !isRunningDiagnostics
+            && !ancModeSendState.isInProgress && !eqSendState.isInProgress
+            && !controlSendInProgress
+    }
+
+    /// Tenta ler a bateria agora; fila ocupada agenda retry curto
+    /// (15s) em vez de pular o ciclo inteiro.
+    private func attemptBatteryPoll() {
+        guard isReady, batteryMonitoringActive else { return }
+        battery.refresh()
+        if UIApplication.shared.applicationState == .active, canPollBattery {
+            enqueueBatteryReads(source: .periodic, includeFirmware: false)
+            scheduleBatteryPoll()
+        } else {
+            scheduleBatteryPoll(after: 15)
+        }
     }
 
     private func stopBatteryMonitoring() {
@@ -644,24 +676,17 @@ final class BLEManager: NSObject, ObservableObject {
         batteryPollTimer = nil
     }
 
-    private func scheduleBatteryPoll() {
+    private func scheduleBatteryPoll(after seconds: TimeInterval = 60) {
         batteryPollTimer?.cancel()
         let timer = DispatchWorkItem { [weak self] in
-            guard let self, self.isReady, self.batteryMonitoringActive else { return }
-            self.battery.refresh()
-            if UIApplication.shared.applicationState == .active,
-               self.queue.isIdle, !self.isRunningDiagnostics,
-               !self.ancModeSendState.isInProgress, !self.eqSendState.isInProgress,
-               !self.controlSendInProgress {
-                self.enqueueBatteryReads(source: .periodic, includeFirmware: false)
-            }
-            self.scheduleBatteryPoll()
+            self?.attemptBatteryPoll()
         }
         batteryPollTimer = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: timer)
     }
 
-    /// Botão "Atualizar bateria".
+    /// Leitura manual (mantida para diagnóstico/uso interno; a UI
+    /// não depende mais dela — polling automático v0.5.0).
     func refreshBattery() {
         guard canRefreshBattery else { return }
         enqueueBatteryReads(source: .manual, includeFirmware: false)

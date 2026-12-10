@@ -1,5 +1,19 @@
 # Histórico de alterações
 
+## v0.5.0 — 2026-12-10 (SoundPEATS+, build 15)
+- Nome exibido **SoundPEATS+** e ícone novo (variante preta da
+  imagem do Gabriel, recorte fiel 1024); Bundle ID preservado.
+- Home: hero, bateria e modelo C30 só após conexão BLE real
+  confirmada, com transição suave; somem ao desconectar, sem
+  valores antigos como atuais.
+- Bateria: cores por faixa oficial (verde 70–100, amarelo 20–69,
+  vermelho <20), porcentagem sempre visível.
+- Bateria automática: ciclo 60s, retry de 15s com fila ocupada e
+  leitura ao voltar ao primeiro plano (antes: 90s pulando ciclo);
+  botão manual removido. Só GETs validados.
+- ANC/EQ/Controls em página única com seletor no topo; SCENE só
+  com ANC selecionado. Detalhes em docs/V0.5.0.md.
+
 ## v0.4.0 — 2026-12-10 (versão final, build 14)
 - Hero flutuando: removido o brilho radial retangular da Home;
   PNG transparente (verificado) direto sobre o fundo preto.

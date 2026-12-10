@@ -13,6 +13,8 @@ enum NColor {
     static let windowGrey = Color(red: 0.694, green: 0.702, blue: 0.702) // #B1B3B3
     static let nGrey = Color(red: 0.863, green: 0.843, blue: 0.824)      // #DCD7D2
     static let red = Color(red: 0.784, green: 0.063, blue: 0.180)        // #C8102E
+    static let green = Color(red: 0.133, green: 0.773, blue: 0.369)      // bateria 70–100
+    static let yellow = Color(red: 1, green: 0.780, blue: 0)             // #FFC700, bateria 20–69
     static let divider = Color.white.opacity(0.18)
     static let faint = Color.white.opacity(0.08)
 }
@@ -188,7 +190,8 @@ struct NListTile: View {
 
 /// Barra de bateria segmentada (10 segmentos). Percentual nil =
 /// sem leitura confiável: segmentos vazios, nenhum número inventado.
-/// Vermelho só como acento quando o nível está baixo (<= 20%).
+/// Cor por faixa oficial (v0.5.0): verde 70–100, amarelo 20–69,
+/// vermelho abaixo de 20 (BatteryLevelBand).
 struct NBatteryBar: View {
     let percent: Int?
     var dimmed: Bool = false
@@ -210,10 +213,14 @@ struct NBatteryBar: View {
 
     private func segment(_ index: Int) -> some View {
         let isFilled: Bool = index < filledSegments
-        let low: Bool = (percent ?? 100) <= 20
-        let fill: Color = isFilled
-            ? (low ? NColor.red : NColor.white)
-            : NColor.faint
+        let bandColor: Color
+        switch BatteryLevelBand.forPercent(percent) {
+        case .green: bandColor = NColor.green
+        case .yellow: bandColor = NColor.yellow
+        case .red: bandColor = NColor.red
+        case nil: bandColor = NColor.faint
+        }
+        let fill: Color = isFilled ? bandColor : NColor.faint
         return Rectangle().fill(fill).frame(height: 14)
     }
 }
