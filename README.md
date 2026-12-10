@@ -1,4 +1,4 @@
-# Meu C30 v0.3.0 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
+# Nothing X (Meu C30) v0.3.1 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.

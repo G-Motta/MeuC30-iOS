@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Sistema visual do Meu C30 (Etapa 1 da reformulação Nothing UI,
-// v0.3.0): tradução das diretrizes do repositório de referência
+// Sistema visual do Meu C30 (Etapas 1–2 da reformulação Nothing UI,
+// v0.3.0–v0.3.1): tradução das diretrizes do repositório de referência
 // (alzabirr/nothing-ui) para SwiftUI nativo. Preto/branco/cinzas,
 // vermelho só como acento pontual, cantos retos, divisórias finas,
 // tipografia do sistema com mono para números e rótulos técnicos.
@@ -126,9 +126,11 @@ struct NButton: View {
 }
 
 /// Chip selecionável de cantos retos (modos, cenas, presets).
+/// Selecionado = fundo branco, texto preto (contraste sempre legível).
 struct NChip: View {
     let title: String
     let isSelected: Bool
+    var expanded: Bool = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
@@ -140,6 +142,7 @@ struct NChip: View {
             Text(title)
                 .font(NFont.mono(13, weight: isSelected ? .bold : .regular))
                 .foregroundStyle(foreground)
+                .frame(maxWidth: expanded ? .infinity : nil)
                 .padding(.horizontal, NSpace.md)
                 .padding(.vertical, NSpace.sm)
                 .background(background)
@@ -150,10 +153,10 @@ struct NChip: View {
     }
 }
 
-/// Linha de lista tocável com título, detalhe mono e chevron.
+/// Linha de lista tocável com título, detalhe opcional e chevron.
 struct NListTile: View {
     let title: String
-    let detail: String
+    var detail: String = ""
     let action: () -> Void
 
     var body: some View {
@@ -161,9 +164,11 @@ struct NListTile: View {
             HStack(spacing: NSpace.md) {
                 VStack(alignment: .leading, spacing: NSpace.xs) {
                     Text(title).font(NFont.body(16)).foregroundStyle(NColor.white)
-                    Text(detail)
-                        .font(NFont.mono(11))
-                        .foregroundStyle(NColor.windowGrey)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(NFont.mono(11))
+                            .foregroundStyle(NColor.windowGrey)
+                    }
                 }
                 Spacer()
                 Image(systemName: "chevron.right")

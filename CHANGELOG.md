@@ -1,5 +1,24 @@
 # Histórico de alterações
 
+## v0.3.1 — 2026-12-10 (Etapa 2 Nothing UI)
+- Nome exibido do app: **Nothing X** (cabeçalho da tela principal
+  e CFBundleDisplayName; bundle id mantido para instalar por cima).
+- Ícone escolhido pelo Gabriel (fundo branco, X preto/cinza,
+  ponto vermelho), ampliado de 512 para 1024 sem redesenho.
+- Limpeza de códigos/textos técnicos em todas as telas normais:
+  sem nome BLE, firmware só como v0.7.5, sem subtítulo de
+  scan/sinal, sem códigos de cena nem textos de releitura;
+  códigos só no diagnóstico escondido. Microcopy curta de estado.
+- ANC reformulado: modos como chips retos (corrigido o
+  branco-sobre-branco do selecionado) e cenas com nome
+  Interno/Externo/Trânsito/Adaptativo (mapeamento a confirmar
+  por diferencial; Adaptativo só como estado, sem envio).
+- EQ reformulado: presets em chips, snap de 0,5 dB/marcas/valor
+  numérico preservados, ações em botões retos, estado curto.
+- Controles: só limpeza de textos (redesign é a Etapa 3).
+- Nenhuma mudança em Bluetooth/Features/Protocol. Versão 0.3.1,
+  build 12.
+
 ## v0.3.0 — 2026-12-10 (Etapa 1 Nothing UI)
 - Fundação visual: novo `MeuC30/DesignSystem/` com tokens
   (preto/branco/cinzas, vermelho só acento pontual, espaçamentos

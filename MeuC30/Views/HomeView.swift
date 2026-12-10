@@ -46,17 +46,6 @@ struct Card<Content: View>: View {
     }
 }
 
-struct StatusBadge: View {
-    let text: String
-    var body: some View {
-        Text(text.uppercased())
-            .font(NFont.label(10)).tracking(1.5)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .overlay(Rectangle().stroke(NColor.windowGrey.opacity(0.6), lineWidth: 1))
-            .foregroundStyle(NColor.windowGrey)
-    }
-}
-
 struct BlockedNote: View {
     let text: String
     var body: some View {
@@ -66,7 +55,38 @@ struct BlockedNote: View {
     }
 }
 
-// MARK: - Início (Etapa 1 Nothing UI, v0.3.0)
+/// Cabeçalho de tela no padrão Nothing: título mono + ponto vermelho.
+struct ScreenHeader: View {
+    let title: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: NSpace.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
+                Text(title.uppercased())
+                    .font(NFont.mono(24, weight: .bold))
+                    .tracking(2)
+                Circle().fill(NColor.red).frame(width: 8, height: 8)
+                Spacer()
+            }
+            NDivider()
+        }
+    }
+}
+
+/// Microcopy curta de envio; detalhe técnico só no diagnóstico.
+func sendStatusText(mode: ANCModeSendState, scene: ControlSendState) -> String? {
+    if mode.isInProgress || scene.isInProgress { return "Aplicando…" }
+    if case .failed = mode { return "Falhou" }
+    if case .failed = scene { return "Falhou" }
+    return nil
+}
+
+func controlStatusText(_ state: ControlSendState) -> String? {
+    if state.isInProgress { return "Aplicando…" }
+    if case .failed = state { return "Falhou" }
+    return nil
+}
+
+// MARK: - Início (Etapa 1 Nothing UI; limpeza na v0.3.1)
 
 struct StartView: View {
     @EnvironmentObject private var ble: BLEManager
@@ -90,7 +110,7 @@ struct StartView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: NSpace.sm) {
             HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
-                Text("MEU C30")
+                Text("NOTHING X")
                     .font(NFont.mono(24, weight: .bold))
                     .tracking(2)
                 Circle().fill(NColor.red).frame(width: 8, height: 8)
@@ -109,10 +129,22 @@ struct StartView: View {
             Circle()
                 .fill(ble.isReady ? NColor.white : NColor.windowGrey.opacity(0.5))
                 .frame(width: 7, height: 7)
-            Text(ble.connectionState.label.uppercased())
+            Text(connectionText.uppercased())
                 .font(NFont.label(11)).tracking(1.5)
                 .foregroundStyle(NColor.windowGrey)
             Spacer()
+        }
+    }
+
+    /// Estado em microcopy curta; códigos/nomes técnicos só no diagnóstico.
+    private var connectionText: String {
+        switch ble.connectionState {
+        case .idle: return "Desconectado"
+        case .scanning: return "Procurando…"
+        case .connecting, .discovering, .configuringNotifications:
+            return "Conectando…"
+        case .ready: return "Conectado"
+        case .failed: return "Falhou"
         }
     }
 
@@ -121,19 +153,29 @@ struct StartView: View {
             NSectionLabel(text: "Conexão")
             firmwareRow
             connectionActions
-            ForEach(ble.devices) { device in
-                deviceTile(device)
-                NDivider()
+            if !ble.isReady {
+                ForEach(ble.devices) { device in
+                    deviceTile(device)
+                    NDivider()
+                }
             }
         }
     }
 
     @ViewBuilder
     private var firmwareRow: some View {
-        if let firmware = ble.observed[0x8309],
-           let text = ReadOnlyState.firmwareText(payload: firmware.payload) {
-            NSpecRow(label: "Firmware", value: text)
+        if let version = firmwareVersion {
+            NSpecRow(label: "Firmware", value: version)
         }
+    }
+
+    /// Só a versão curta (ex.: "v0.7.5"); a string completa do
+    /// firmware fica no diagnóstico escondido.
+    private var firmwareVersion: String? {
+        guard let firmware = ble.observed[0x8309],
+              let text = ReadOnlyState.firmwareText(payload: firmware.payload),
+              let range = text.range(of: "_v") else { return nil }
+        return "v" + text[range.upperBound...]
     }
 
     @ViewBuilder
@@ -148,12 +190,10 @@ struct StartView: View {
     }
 
     private func deviceTile(_ device: DiscoveredDevice) -> some View {
-        NListTile(
-            title: device.name,
-            detail: "\(device.candidateReason) · \(device.rssi) dBm"
-        ) { ble.connect(to: device) }
-        .disabled(ble.isReady)
-        .opacity(ble.isReady ? 0.35 : 1)
+        // Alvo conhecido ganha nome amigável; sem subtítulo técnico.
+        NListTile(title: device.name == "SP1076A" ? "C30" : device.name) {
+            ble.connect(to: device)
+        }
     }
 
     private var batterySection: some View {
@@ -236,7 +276,7 @@ struct BatteryRow: View {
     }
 }
 
-// MARK: - ANC (modo v0.2.5; cenas liberadas na v0.2.8)
+// MARK: - ANC (Etapa 2 Nothing UI, v0.3.1)
 
 struct ANCView: View {
     @EnvironmentObject private var ble: BLEManager
@@ -244,62 +284,17 @@ struct ANCView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    ancCard
+                VStack(alignment: .leading, spacing: NSpace.xl) {
+                    ScreenHeader(title: "ANC")
+                    modeSection
+                    sceneSection
+                    statusLine
                 }
-                .padding()
+                .padding(.horizontal, NSpace.margin)
+                .padding(.vertical, NSpace.xl)
             }
-            .navigationTitle("ANC")
+            .navigationBarHidden(true)
             .nScreen()
-        }
-    }
-
-    private var ancCard: some View {
-        Card(title: "Cancelamento de ruído", icon: "ear") {
-            StatusBadge(text: "Modo e cenas liberados")
-            modeLine
-            scenesSection
-            modeButtons
-            sendStateLine
-            Text("Um envio por toque, sem repetição automática: a confirmação vem da releitura do fone. Toque numa cena para aplicá-la.")
-                .font(.caption).foregroundStyle(NColor.windowGrey)
-        }
-    }
-
-    @ViewBuilder
-    private var modeLine: some View {
-        if let observed = ble.observed[0x8310],
-           let label = ReadOnlyState.ancModeLabel(payload: observed.payload) {
-            Text("Modo atual (lido do fone): \(label)")
-                .font(.footnote)
-        } else {
-            Text("Estado atual: não identificado (execute as leituras de diagnóstico).")
-                .font(.footnote).foregroundStyle(NColor.windowGrey)
-        }
-    }
-
-    @ViewBuilder
-    private var scenesSection: some View {
-        if let observed = ble.observed[0x8324],
-           let scenes = ReadOnlyState.ancScenes(payload: observed.payload) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Cenas (códigos brutos, sem nomes inventados):")
-                    .font(.footnote).foregroundStyle(NColor.windowGrey)
-                HStack(spacing: 8) {
-                    ForEach(scenes) { scene in
-                        Button { ble.setANCScene(code: scene.code) } label: {
-                            ANCSceneChip(scene: scene)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!ble.canSendControl)
-                    }
-                }
-                Text("Código destacado = cena ativa na resposta 8324.")
-                    .font(.caption).foregroundStyle(NColor.windowGrey)
-                if let label = ble.ancSceneSendState.label {
-                    Text(label).font(.footnote)
-                }
-            }
         }
     }
 
@@ -307,61 +302,94 @@ struct ANCView: View {
         ble.observed[0x8310].flatMap { ANCMode.fromReplyPayload($0.payload) }
     }
 
-    private var modeButtons: some View {
-        HStack(spacing: 8) {
-            ForEach(ANCMode.allCases, id: \.rawValue) { mode in
-                modeButton(mode)
+    private var modeSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Modo")
+            HStack(spacing: NSpace.sm) {
+                ForEach(ANCMode.allCases, id: \.rawValue) { mode in
+                    NChip(title: mode.label,
+                          isSelected: mode == currentMode,
+                          expanded: true) {
+                        ble.setANCMode(mode)
+                    }
+                    .disabled(!ble.canSetANCMode)
+                }
             }
         }
     }
 
-    @ViewBuilder
-    private func modeButton(_ mode: ANCMode) -> some View {
-        if mode == currentMode {
-            Button(mode.label) { ble.setANCMode(mode) }
-                .buttonStyle(.borderedProminent)
-                .disabled(!ble.canSetANCMode)
-        } else {
-            Button(mode.label) { ble.setANCMode(mode) }
-                .buttonStyle(.bordered)
-                .disabled(!ble.canSetANCMode)
+    /// Cenas com nome. Mapeamento sustentado pelo print do app
+    /// oficial (Interno/Externo/Trânsito/Adaptativo, Trânsito
+    /// selecionado) com a cena ativa correspondente no Meu C30;
+    /// a confirmar por diferencial — ver docs/ETAPA2_NOTHING_UI.md.
+    /// Adaptativo não envia: o envio dessa cena nunca foi testado.
+    private struct SceneOption: Identifiable {
+        let code: UInt8
+        let name: String
+        let sendable: Bool
+        var id: UInt8 { code }
+    }
+
+    private static let sceneOptions: [SceneOption] = [
+        SceneOption(code: 0x12, name: "Interno", sendable: true),
+        SceneOption(code: 0x13, name: "Externo", sendable: true),
+        SceneOption(code: 0x14, name: "Trânsito", sendable: true),
+        SceneOption(code: 0x11, name: "Adaptativo", sendable: false),
+    ]
+
+    private var observedScenes: [ReadOnlyState.ANCScene] {
+        guard let observed = ble.observed[0x8324],
+              let scenes = ReadOnlyState.ancScenes(payload: observed.payload)
+        else { return [] }
+        return scenes
+    }
+
+    private var sceneSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Cena")
+            sceneRow(Array(Self.sceneOptions.prefix(2)))
+            sceneRow(Array(Self.sceneOptions.suffix(2)))
         }
     }
 
+    private func sceneRow(_ options: [SceneOption]) -> some View {
+        HStack(spacing: NSpace.sm) {
+            ForEach(options) { option in
+                sceneChip(option)
+            }
+        }
+    }
+
+    private func sceneChip(_ option: SceneOption) -> some View {
+        let scene = observedScenes.first { $0.code == option.code }
+        return NChip(title: option.name,
+                     isSelected: scene?.isActive == true,
+                     expanded: true) {
+            ble.setANCScene(code: option.code)
+        }
+        .disabled(!option.sendable || scene == nil || !ble.canSendControl)
+    }
+
     @ViewBuilder
-    private var sendStateLine: some View {
-        if let label = ble.ancModeSendState.label {
-            Text(label).font(.footnote)
-        } else if ble.isReady && !ble.firmwareS22ConfirmedThisSession {
-            Text("Aguardando a leitura automática confirmar o firmware S22 nesta conexão para liberar os botões.")
-                .font(.footnote).foregroundStyle(NColor.windowGrey)
+    private var statusLine: some View {
+        if let text = sendStatusText(mode: ble.ancModeSendState,
+                                      scene: ble.ancSceneSendState) {
+            Text(text.uppercased())
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
         } else if !ble.isReady {
-            Text("Conecte no fone para liberar os botões.")
-                .font(.footnote).foregroundStyle(NColor.windowGrey)
+            Text("DESCONECTADO")
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
+        } else if !ble.firmwareS22ConfirmedThisSession {
+            Text("AGUARDANDO…")
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
         }
     }
 }
 
-struct ANCSceneChip: View {
-    let scene: ReadOnlyState.ANCScene
-
-    var body: some View {
-        let background: Color = scene.isActive
-            ? NColor.white
-            : Color.clear
-        let font: Font = scene.isActive
-            ? Font.footnote.monospaced().bold()
-            : Font.footnote.monospaced()
-        Text(scene.codeHex)
-            .font(font)
-            .foregroundStyle(scene.isActive ? NColor.black : NColor.white)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(background)
-            .overlay(Rectangle().stroke(NColor.windowGrey.opacity(0.6), lineWidth: 1))
-    }
-}
-
-// MARK: - EQ (aplicar liberado para teste na v0.2.6)
+// MARK: - EQ (Etapa 2 Nothing UI, v0.3.1)
 
 struct EqualizerView: View {
     @EnvironmentObject private var appState: AppState
@@ -381,26 +409,18 @@ struct EqualizerView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    eqCard
+                VStack(alignment: .leading, spacing: NSpace.xl) {
+                    ScreenHeader(title: "EQ")
+                    presetSection
+                    bandSection
+                    eqActions
+                    statusLine
                 }
-                .padding()
+                .padding(.horizontal, NSpace.margin)
+                .padding(.vertical, NSpace.xl)
             }
-            .navigationTitle("Equalizador")
+            .navigationBarHidden(true)
             .nScreen()
-        }
-    }
-
-    private var eqCard: some View {
-        Card(title: "Equalizador", icon: "waveform") {
-            StatusBadge(text: "Validado neste aparelho · sem confirmação de leitura")
-            presetLine
-            presetButtons
-            activeBandHeader
-            bandRows
-            scaleLabels
-            eqActions
-            eqSendStatus
         }
     }
 
@@ -409,39 +429,32 @@ struct EqualizerView: View {
         ble.eqSendState.sentOffsets == EQModel.clamped(appState.eqOffsets)
     }
 
-    @ViewBuilder
-    private var eqSendStatus: some View {
-        if let label = ble.eqSendState.label {
-            Text(label)
-                .font(.footnote).foregroundStyle(NColor.windowGrey)
-        }
-        if !ble.canApplyEQ && !ble.eqSendState.isInProgress {
-            Text("Para aplicar: conecte no fone e aguarde a leitura automática confirmar o firmware nesta sessão.")
-                .font(.footnote).foregroundStyle(NColor.windowGrey)
-        }
-    }
-
-    private var presetLine: some View {
-        let suffix: String
-        if currentCurveWasSent {
-            suffix = " · curva enviada ao fone (sem confirmação de leitura)"
-        } else if appState.eqHasLocalChanges {
-            suffix = " · alterações locais pendentes"
-        } else {
-            suffix = ""
-        }
-        return Text("Preset atual: \(appState.eqPresetName)\(suffix)")
-            .font(.footnote).foregroundStyle(NColor.windowGrey)
-    }
-
-    private var presetButtons: some View {
-        HStack(spacing: 8) {
-            ForEach(EQModel.presets, id: \.name) { preset in
-                Button(preset.name) {
-                    appState.applyPresetLocally(name: preset.name, offsets: preset.offsets)
+    private var presetSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Preset")
+            HStack(spacing: NSpace.sm) {
+                ForEach(EQModel.presets, id: \.name) { preset in
+                    NChip(title: preset.name,
+                          isSelected: isPresetSelected(preset.name),
+                          expanded: true) {
+                        appState.applyPresetLocally(name: preset.name,
+                                                    offsets: preset.offsets)
+                    }
                 }
-                .buttonStyle(.bordered).font(.footnote)
             }
+        }
+    }
+
+    private func isPresetSelected(_ name: String) -> Bool {
+        appState.eqPresetName == name
+    }
+
+    private var bandSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Bandas")
+            activeBandHeader
+            bandRows
+            scaleLabels
         }
     }
 
@@ -450,15 +463,11 @@ struct EqualizerView: View {
         if let activeBandID,
            let band = EQModel.bands.first(where: { $0.id == activeBandID }) {
             ActiveBandHeader(band: band, valueDB: appState.eqOffsets[band.id])
-        } else {
-            Text("Arraste uma banda: encaixe de 0,5 dB, marcas a cada 1 dB.")
-                .font(.footnote).foregroundStyle(NColor.windowGrey)
-                .frame(maxWidth: .infinity)
         }
     }
 
     private var bandRows: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: NSpace.md) {
             ForEach(EQModel.bands) { band in
                 EQBandRow(
                     band: band,
@@ -475,25 +484,47 @@ struct EqualizerView: View {
 
     private var scaleLabels: some View {
         HStack {
-            Text("-6 dB").font(.caption2).foregroundStyle(NColor.windowGrey)
+            Text("-6").font(NFont.mono(10)).foregroundStyle(NColor.windowGrey)
             Spacer()
-            Text("0").font(.caption2.bold()).foregroundStyle(NColor.white)
+            Text("0").font(NFont.mono(10, weight: .bold))
             Spacer()
-            Text("+6 dB").font(.caption2).foregroundStyle(NColor.windowGrey)
+            Text("+6").font(NFont.mono(10)).foregroundStyle(NColor.windowGrey)
         }
         .padding(.horizontal, 52)
     }
 
     private var eqActions: some View {
-        HStack {
-            Button("Restaurar padrão (local)") { appState.resetEQLocally() }
-                .buttonStyle(.bordered)
-            Spacer()
-            Button("Aplicar ao fone") {
+        HStack(spacing: NSpace.sm) {
+            NButton(title: "Restaurar") { appState.resetEQLocally() }
+            NButton(title: "Aplicar", filled: true) {
                 ble.applyEQ(offsets: appState.eqOffsets)
             }
-            .buttonStyle(.borderedProminent)
             .disabled(!ble.canApplyEQ)
+        }
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        if let text = statusText {
+            Text(text.uppercased())
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
+        }
+    }
+
+    /// Microcopy curta e honesta: sem leitura de EQ, o máximo é
+    /// "Enviado" — nunca "confirmado".
+    private var statusText: String? {
+        switch ble.eqSendState {
+        case .sending:
+            return "Aplicando…"
+        case .failed:
+            return "Falhou"
+        case .sent:
+            return currentCurveWasSent ? "Enviado" : "Alterado"
+        case .idle:
+            if appState.eqHasLocalChanges { return "Alterado" }
+            return ble.isReady ? nil : "Desconectado"
         }
     }
 }
@@ -504,14 +535,14 @@ struct ActiveBandHeader: View {
 
     var body: some View {
         let formatted: String = EQModel.formattedDB(valueDB)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
             Text(band.label)
-                .font(.headline.monospaced())
+                .font(NFont.mono(15, weight: .bold))
+                .foregroundStyle(NColor.windowGrey)
             Text(formatted)
-                .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(NColor.white)
+                .font(NFont.mono(32, weight: .bold))
+            Spacer()
         }
-        .frame(maxWidth: .infinity)
         .accessibilityLabel("Banda \(band.label), \(formatted)")
     }
 }
@@ -525,12 +556,13 @@ struct EQBandRow: View {
 
     var body: some View {
         let labelFont: Font = isActive
-            ? Font.caption.monospaced().bold()
-            : Font.caption.monospaced()
+            ? NFont.mono(12, weight: .bold)
+            : NFont.mono(12)
         let background: Color = isActive ? NColor.faint : Color.clear
-        HStack(spacing: 8) {
+        HStack(spacing: NSpace.sm) {
             Text(band.label)
                 .font(labelFont)
+                .foregroundStyle(isActive ? NColor.white : NColor.windowGrey)
                 .frame(width: 44, alignment: .trailing)
             VStack(spacing: 0) {
                 slider
@@ -555,6 +587,7 @@ struct EQBandRow: View {
             step: EQModel.stepDB,
             onEditingChanged: onEditing
         )
+        .tint(NColor.white)
     }
 }
 
@@ -586,7 +619,7 @@ struct EQTick: View {
     }
 }
 
-// MARK: - Controles (liberados na v0.2.8; diagnóstico escondido aqui)
+// MARK: - Controles (redesign na Etapa 3; diagnóstico escondido aqui)
 
 struct ControlsView: View {
     @EnvironmentObject private var ble: BLEManager
@@ -633,7 +666,7 @@ struct ControlsView: View {
             stateLine(ble.promptVolumeSendState)
             adaptiveRow
             if !ble.canSendControl {
-                Text("Para alterar: conecte no fone e aguarde a leitura automática confirmar o firmware nesta sessão.")
+                Text(ble.isReady ? "Aguardando…" : "Desconectado")
                     .font(.footnote).foregroundStyle(NColor.windowGrey)
             }
         }
@@ -641,8 +674,8 @@ struct ControlsView: View {
 
     @ViewBuilder
     private func stateLine(_ state: ControlSendState) -> some View {
-        if let label = state.label {
-            Text(label).font(.footnote).foregroundStyle(NColor.windowGrey)
+        if let text = controlStatusText(state) {
+            Text(text).font(.footnote).foregroundStyle(NColor.windowGrey)
         }
     }
 
@@ -656,9 +689,10 @@ struct ControlsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Desativar controles de toque")
-                Text(observedBool(0x8312) == nil ? "Estado: aguardando leitura"
-                     : "Estado lido do fone")
-                    .font(.caption).foregroundStyle(NColor.windowGrey)
+                if observedBool(0x8312) == nil {
+                    Text("Indisponível")
+                        .font(.caption).foregroundStyle(NColor.windowGrey)
+                }
             }
             Spacer()
             Toggle("", isOn: Binding(
@@ -673,7 +707,7 @@ struct ControlsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Conectar em dois aparelhos")
-                Text("Pode desconectar/reconfigurar o fone ao alterar.")
+                Text("Pode desconectar o fone.")
                     .font(.caption).foregroundStyle(NColor.windowGrey)
             }
             Spacer()
@@ -714,8 +748,7 @@ struct ControlsView: View {
     }
 
     private var adaptiveStateText: String {
-        let state = observedBool(0x8364).map { $0 ? "ligado" : "desligado" } ?? "aguardando leitura"
-        return "Somente leitura (\(state)): comando de alteração não confirmado para este aparelho."
+        observedBool(0x8364).map { $0 ? "Ligado" : "Desligado" } ?? "Indisponível"
     }
 
     private var diagnosticsLink: some View {
@@ -723,8 +756,7 @@ struct ControlsView: View {
             DiagnosticsView()
         } label: {
             Card(title: "Diagnóstico (avançado)", icon: "stethoscope") {
-                Text("Leituras manuais, serviços e log TX/RX, para manutenção.")
-                    .font(.footnote).foregroundStyle(NColor.windowGrey)
+                EmptyView()
             }
         }
         .buttonStyle(.plain)

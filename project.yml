@@ -34,10 +34,10 @@ targets:
     info:
       path: MeuC30/Info.plist
       properties:
-        CFBundleDisplayName: Meu C30
+        CFBundleDisplayName: Nothing X
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSBluetoothAlwaysUsageDescription: O Meu C30 usa Bluetooth para diagnosticar e controlar seus fones SOUNDPEATS C30.
+        NSBluetoothAlwaysUsageDescription: O Nothing X usa Bluetooth para controlar seus fones SOUNDPEATS C30.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -49,8 +49,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.9"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.3.0"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "0.3.1"
+        CURRENT_PROJECT_VERSION: "12"
       configs:
         Release:
           STRIP_INSTALLED_PRODUCT: YES
