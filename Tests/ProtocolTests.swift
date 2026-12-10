@@ -310,3 +310,47 @@ final class SafetyTests: XCTestCase {
                        "FF 04 00 00 00 0A 03 07")
     }
 }
+
+/// Mapeamento somente leitura da v0.2.4, contra os payloads reais
+/// capturados no C30 do usuário em 2026-12-09.
+final class ReadOnlyStateTests: XCTestCase {
+    func testFirmwareTextConfirmed() {
+        let payload = Array("S22_20251209_v0.7.5".utf8)
+        XCTAssertEqual(ReadOnlyState.firmwareText(payload: payload), "S22_20251209_v0.7.5")
+        XCTAssertNil(ReadOnlyState.firmwareText(payload: []))
+        XCTAssertNil(ReadOnlyState.firmwareText(payload: [0x00, 0x64]))
+    }
+
+    func testPercentBatteriesAndPromptVolume() {
+        XCTAssertEqual(ReadOnlyState.percent(payload: [0x00, 0x64]), 100) // 8306/8307
+        XCTAssertEqual(ReadOnlyState.percent(payload: [0x00, 0x1E]), 30)  // 8323 estojo
+        XCTAssertEqual(ReadOnlyState.percent(payload: [0x00, 0x2D]), 45)  // 8319 avisos
+        XCTAssertNil(ReadOnlyState.percent(payload: [0x00]))
+        XCTAssertNil(ReadOnlyState.percent(payload: [0x00, 0x65])) // >100 não interpreta
+        XCTAssertNil(ReadOnlyState.percent(payload: [0x00, 0x64, 0x00]))
+    }
+
+    func testANCModeNormalConfirmedOthersRaw() {
+        XCTAssertEqual(ReadOnlyState.ancModeLabel(payload: [0x00, 0x00]), "Normal (confirmado)")
+        XCTAssertTrue(ReadOnlyState.ancModeLabel(payload: [0x00, 0x01])?.contains("Código bruto 01") == true)
+        XCTAssertNil(ReadOnlyState.ancModeLabel(payload: []))
+    }
+
+    func testTouchDisableOnConfirmed() {
+        XCTAssertEqual(ReadOnlyState.touchDisableLabel(payload: [0x00, 0x01]), "Ligado (confirmado)")
+        XCTAssertTrue(ReadOnlyState.touchDisableLabel(payload: [0x00, 0x00])?.contains("ainda não capturado") == true)
+    }
+
+    func testANCScenesRawCodesActiveHighlighted() {
+        let scenes = ReadOnlyState.ancScenes(payload: [0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x11, 0x01])
+        XCTAssertEqual(scenes?.map(\.codeHex), ["12", "13", "14", "11"])
+        XCTAssertEqual(scenes?.map(\.isActive), [false, false, false, true])
+        XCTAssertNil(ReadOnlyState.ancScenes(payload: [0x11]))
+        XCTAssertNil(ReadOnlyState.ancScenes(payload: []))
+    }
+
+    func testEQBandLabelsMatchOfficialApp() {
+        XCTAssertEqual(EQModel.bands.map(\.label),
+                       ["20", "160", "300", "800", "1.8K", "2.8K", "5K", "8K", "16K"])
+    }
+}

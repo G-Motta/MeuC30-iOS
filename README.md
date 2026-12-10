@@ -1,9 +1,9 @@
-# Meu C30 v0.2.3 — diagnóstico seguro para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.2.4 — diagnóstico seguro para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
-A v0.2.3 é uma **versão de validação**: ela conecta, descobre serviços,
+A v0.2.4 é uma **versão de validação**: ela conecta, descobre serviços,
 confirma o notify e executa **leituras de diagnóstico somente-leitura** a
 pedido do usuário, registrando TX/RX com horário em milissegundos. Nenhum
 comando de alteração (ANC, EQ, jogo, multipoint, toque, filme, volume de
@@ -15,10 +15,15 @@ claramente desabilitado do que um que finge funcionar.
 
 - **Confirmado por captura:** nome BLE `SP1076A`; serviços 1800, 1801,
   `00001100-D102-11E1-9B23-00025B00A5A5`, `FF12`; 1101 (Read/Write),
-  1102 (Read/Notify), FF14 (Notify), FF15 (Read/WriteWithoutResponse);
-  pacote `FF 04 00 02 00 0A 83 07 00 5A` (valor 90, componente não
-  identificado).
-- **Hipótese:** significado dos comandos de leitura e das respostas.
+  1102 (Read/Notify), FF14 (Notify), FF15 (Read/WriteWithoutResponse).
+- **Confirmado no aparelho (2026-12-09):** diagnóstico somente-leitura
+  com 4 rodadas idênticas, comparado a prints do app oficial — firmware
+  `S22_20251209_v0.7.5` (8309), estojo 30% via 8323, modo Normal via
+  8310=0, desativar toque ligado via 8312=1, volume de avisos 45 via
+  8319, cenas ANC 8324 como códigos brutos (11 ativo).
+- **Hipótese:** ordem esquerdo (8306) / direito (8307) conforme
+  documentação aberta — ainda não distinguida neste aparelho, pois ambos
+  estavam em 100%; nomes das cenas ANC; demais significados.
 - **Bloqueado:** toda alteração de estado; escrita/notify em FF12/FF14/FF15;
   atualização de firmware; reset de fábrica.
 
@@ -67,3 +72,5 @@ teste de captura e teste real no hardware são coisas diferentes.
 Correções da v0.2.2: `docs/CORRECOES_V0.2.1.md`. Parser/fila: `docs/PROTOCOLO_E_FILA.md`.
 
 Correções da v0.2.2: `docs/CORRECOES_V0.2.2.md`.
+
+Correções da v0.2.4: `docs/CORRECOES_V0.2.4.md`.

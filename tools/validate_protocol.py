@@ -183,6 +183,40 @@ def _():
 @test("frame: leitura 0307")
 def _(): assert frame(0x000A,0x0307).hex().upper()=="FF040000000A0307"
 
+
+# Espelho do mapeamento somente leitura (ReadOnlyState.swift), contra os
+# payloads reais capturados no C30 em 2026-12-09.
+def firmware_text(payload):
+    if not payload or any(b < 0x20 or b >= 0x7F for b in payload): return None
+    return payload.decode("ascii")
+def percent(payload):
+    return payload[1] if len(payload) == 2 and payload[1] <= 100 else None
+def anc_scenes(payload):
+    if not payload or len(payload) % 2: return None
+    return [(payload[i], payload[i+1] != 0) for i in range(0, len(payload), 2)]
+def eq_label(hz):
+    if hz < 1000: return str(hz)
+    khz = hz / 1000
+    return f"{int(khz)}K" if khz == int(khz) else f"{khz:.1f}K"
+
+@test("leitura: firmware ASCII confirmado")
+def _():
+    assert firmware_text(b"S22_20251209_v0.7.5") == "S22_20251209_v0.7.5"
+    assert firmware_text(bytes([0, 100])) is None and firmware_text(b"") is None
+@test("leitura: percentuais bateria/estojo/avisos")
+def _():
+    assert percent(bytes([0, 0x64])) == 100
+    assert percent(bytes([0, 0x1E])) == 30
+    assert percent(bytes([0, 0x2D])) == 45
+    assert percent(bytes([0, 0x65])) is None and percent(bytes([0])) is None
+@test("leitura: cenas ANC codigos brutos")
+def _():
+    assert anc_scenes(bytes.fromhex("1200130014001101")) == [(0x12, False), (0x13, False), (0x14, False), (0x11, True)]
+    assert anc_scenes(bytes([0x11])) is None
+@test("eq: rotulos das bandas")
+def _():
+    assert [eq_label(hz) for hz in (20,160,300,800,1800,2800,5000,8000,16000)] == ["20","160","300","800","1.8K","2.8K","5K","8K","16K"]
+
 failed=0
 for name,fn in tests:
     try:

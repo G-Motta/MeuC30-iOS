@@ -1,5 +1,19 @@
 # Histórico de alterações
 
+## v0.2.4 — 2026-12-09
+- Somente leitura: exibe estados confirmados pela captura de diagnóstico
+  no C30 comparada com prints do app oficial — firmware
+  S22_20251209_v0.7.5, estojo via 8323, modo Normal via 8310=0,
+  desativar toque via 8312, volume de avisos via 8319.
+- Baterias 8306/8307 rotuladas esquerdo/direito conforme documentação
+  aberta do protocolo, marcadas como ordem ainda não distinguida neste
+  aparelho (ambas em 100% na captura).
+- Cena ANC 8324 exibida como códigos brutos com a ativa destacada, sem
+  nomes inventados.
+- Rótulo da última banda do EQ corrigido para 16K (era "2e+01 k").
+- Versão 0.2.4, build 6. Nenhum controle de alteração liberado; nenhum
+  código de envio SET; FF12/FF14/FF15 sem escrita.
+
 ## v0.2.3 — 2026-12-09
 - Versão interna corrigida: CFBundleShortVersionString/CFBundleVersion mapeados
   de MARKETING_VERSION/CURRENT_PROJECT_VERSION (0.2.3, build 5).

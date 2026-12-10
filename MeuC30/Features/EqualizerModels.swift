@@ -9,7 +9,12 @@ struct EQBand: Identifiable {
     let q: Double
     let baseGainDB: Double
     var label: String {
-        hz >= 1000 ? String(format: "%.1gk", Double(hz) / 1000).replacingOccurrences(of: ".0", with: "") : "\(hz)"
+        // Rótulos conforme o app oficial: 20, 160, 300, 800, 1.8K, 2.8K,
+        // 5K, 8K, 16K. (O formato %.1g gerava "2e+01 k" para 16K.)
+        guard hz >= 1000 else { return "\(hz)" }
+        let khz = Double(hz) / 1000
+        if khz == khz.rounded() { return "\(Int(khz))K" }
+        return String(format: "%.1fK", khz)
     }
 }
 

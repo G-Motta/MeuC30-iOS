@@ -68,8 +68,8 @@ struct StartView: View {
                         Text(ble.connectionState.label)
                             .foregroundStyle(.secondary)
                         if let firmware = ble.observed[0x8309],
-                           let text = String(bytes: firmware.payload, encoding: .ascii) {
-                            Text("Resposta de firmware (bruta): \(text)")
+                           let text = ReadOnlyState.firmwareText(payload: firmware.payload) {
+                            Text("Firmware (confirmado): \(text)")
                                 .font(.footnote.monospaced())
                         }
                         if ble.isReady {
@@ -108,16 +108,20 @@ struct StartView: View {
                         }
                     }
 
-                    Card(title: "Bateria — leituras brutas", icon: "battery.75percent") {
-                        StatusBadge(text: "Componentes não identificados")
-                        Text("Os valores abaixo são respostas brutas por comando. Qual é esquerdo, direito ou estojo só será afirmado depois de comparar com o app oficial no mesmo momento.")
+                    Card(title: "Bateria", icon: "battery.75percent") {
+                        StatusBadge(text: "Estojo confirmado · ordem E/D a distinguir")
+                        Text("Estojo (8323) confirmado contra o app oficial. Esquerdo (8306) e direito (8307) seguem a documentação aberta do protocolo, mas a ordem ainda não foi distinguida neste aparelho: na captura ambos estavam em 100%.")
                             .font(.footnote).foregroundStyle(.secondary)
-                        ForEach([UInt16(0x8306), 0x8307, 0x8323], id: \.self) { command in
+                        ForEach([(UInt16(0x8306), "Esquerdo"), (0x8307, "Direito"), (0x8323, "Estojo")], id: \.0) { command, name in
                             HStack {
-                                Text(String(format: "Comando %04X", command))
-                                    .font(.footnote.monospaced())
+                                Text(name)
+                                Text(String(format: "(%04X)", command))
+                                    .font(.footnote.monospaced()).foregroundStyle(.secondary)
                                 Spacer()
-                                if let observed = ble.observed[command] {
+                                if let observed = ble.observed[command],
+                                   let percent = ReadOnlyState.percent(payload: observed.payload) {
+                                    Text("\(percent)%").font(.headline.monospaced())
+                                } else if let observed = ble.observed[command] {
                                     Text("payload \(observed.payloadHex)")
                                         .font(.footnote.monospaced())
                                 } else {
@@ -155,19 +159,36 @@ struct ANCView: View {
                 VStack(spacing: 16) {
                     Card(title: "Cancelamento de ruído", icon: "ear") {
                         StatusBadge(text: ValidationStatus.blocked.rawValue)
-                        if let observed = ble.observed[0x8310] {
-                            Text("Resposta bruta da consulta 0310: payload \(observed.payloadHex) (significado não confirmado)")
-                                .font(.footnote.monospaced())
+                        if let observed = ble.observed[0x8310],
+                           let label = ReadOnlyState.ancModeLabel(payload: observed.payload) {
+                            Text("Modo atual (somente leitura): \(label)")
+                                .font(.footnote)
                         } else {
                             Text("Estado atual: não identificado (execute as leituras de diagnóstico).")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
+                        if let observed = ble.observed[0x8324],
+                           let scenes = ReadOnlyState.ancScenes(payload: observed.payload) {
+                            Text("Cenas (códigos brutos, sem nomes inventados):")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                ForEach(scenes) { scene in
+                                    Text(scene.codeHex)
+                                        .font(.footnote.monospaced().bold(scene.isActive))
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .background(scene.isActive ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12),
+                                                    in: Capsule())
+                                }
+                            }
+                            Text("Código destacado = cena ativa na resposta 8324.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         HStack(spacing: 8) {
-                            ForEach(["Desligado", "ANC", "Transparência"], id: \.self) { title in
+                            ForEach(["Normal", "ANC", "Transparência"], id: \.self) { title in
                                 Button(title) {}.buttonStyle(.bordered).disabled(true)
                             }
                         }
-                        BlockedNote(text: "Botões desabilitados: valores de modo/cena ainda não comprovados neste aparelho.")
+                        BlockedNote(text: "Botões desabilitados: alteração de modo/cena ainda não validada neste aparelho.")
                     }
                 }
                 .padding()
@@ -261,15 +282,34 @@ struct ControlsView: View {
                         row("ANC adaptativo ao ambiente", replyCommand: 0x8364)
                         row("Modo jogo", replyCommand: 0x830E)
                         row("Conectar em dois aparelhos", replyCommand: 0x8314)
-                        row("Desativar controles de toque", replyCommand: 0x8312)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Desativar controles de toque")
+                                if let observed = ble.observed[0x8312],
+                                   let label = ReadOnlyState.touchDisableLabel(payload: observed.payload) {
+                                    Text("Estado (somente leitura): \(label)")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text("Estado: não identificado")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Toggle("", isOn: .constant(false)).labelsHidden().disabled(true)
+                        }
                         row("Modo filme", replyCommand: 0x8327)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Volume dos avisos de voz")
-                            if let observed = ble.observed[0x8319] {
-                                Text("Resposta bruta: payload \(observed.payloadHex)")
-                                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                            if let observed = ble.observed[0x8319],
+                               let percent = ReadOnlyState.percent(payload: observed.payload) {
+                                Text("Valor atual (somente leitura): \(percent)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Slider(value: .constant(Double(percent)), in: 0...100).disabled(true)
+                            } else {
+                                Text("Estado: não identificado")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Slider(value: .constant(0), in: 0...100).disabled(true)
                             }
-                            Slider(value: .constant(0), in: 0...100).disabled(true)
                         }
                         BlockedNote(text: "Interruptores desabilitados até cada comando ser validado. Nenhum estado é fingido.")
                     }
