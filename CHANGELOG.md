@@ -7,7 +7,8 @@
   componentes reutilizáveis (NSectionLabel, NSpecRow, NButton,
   NChip, NListTile, NDivider, NBatteryBar segmentada).
 - Tema só escuro, fundo preto, sem azul padrão; ícone próprio
-  do app (asset catalog, PNG 1024).
+  do app (asset catalog, PNG 1024 single-size universal/ios;
+  decodificado via preGenCommand — correção do IPA sem ícone).
 - Tela Início reformulada: cabeçalho técnico, estado da conexão,
   firmware como spec row, bateria L/R/estojo com barras
   segmentadas e estados honestos curtos. Removidos o aviso de

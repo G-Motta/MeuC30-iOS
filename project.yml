@@ -3,14 +3,29 @@ options:
   bundleIdPrefix: com.gabriel
   deploymentTarget:
     iOS: "16.0"
+  # O PNG do icone viaja como .b64 (conector GitHub so aceita UTF-8).
+  # Decodificar ANTES da geracao: assim o PNG ja existe quando o XcodeGen
+  # varre as fontes e quando o actool compila o Assets.xcassets.
+  # (O pre-build script sozinho nao bastava: sem inputs/outputs declarados
+  # o novo build system nao garante ordem frente ao actool.)
+  preGenCommand: base64 -D -i MeuC30/Assets.xcassets/AppIcon.appiconset/icon-1024.png.b64 -o MeuC30/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 targets:
   MeuC30:
     type: application
     platform: iOS
     sources:
-      - MeuC30
+      - path: MeuC30
+        excludes:
+          - "Assets.xcassets"
+      - path: MeuC30/Assets.xcassets
+        buildPhase: resources
     preBuildScripts:
       - name: Gerar icone do app
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/MeuC30/Assets.xcassets/AppIcon.appiconset/icon-1024.png.b64
+        outputFiles:
+          - $(SRCROOT)/MeuC30/Assets.xcassets/AppIcon.appiconset/icon-1024.png
         script: |
           ICON_DIR="$SRCROOT/MeuC30/Assets.xcassets/AppIcon.appiconset"
           if [ -f "$ICON_DIR/icon-1024.png.b64" ]; then

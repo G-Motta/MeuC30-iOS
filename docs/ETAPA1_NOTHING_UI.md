@@ -21,8 +21,14 @@ da Nothing, sem mudança de arquitetura ou de Bluetooth.
   vermelho), ligado via `ASSETCATALOG_COMPILER_APPICON_NAME`
   no `project.yml`. Como a publicação pelo conector GitHub só
   aceita texto UTF-8, o PNG viaja em base64
-  (`icon-1024.png.b64`) e um pre-build script no `project.yml`
-  o decodifica antes da compilação do asset catalog.
+  (`icon-1024.png.b64`). Correção pós-CI run #17 (IPA sem
+  Assets.car/ícone): o slot do Contents.json estava inválido
+  (iphone 1024x1024 @1x; o correto é single-size universal/ios)
+  e a decodificação dependia só de pre-build script sem
+  inputs/outputs. Agora `options.preGenCommand` decodifica o
+  PNG antes da geração do projeto, o asset catalog entra
+  explicitamente como resource no target e o script declara
+  input/output com basedOnDependencyAnalysis: false.
 - Tela Início reformulada: cabeçalho técnico "MEU C30" com ponto
   vermelho e estado da conexão, seção Conexão (firmware como
   spec row, botões retos, dispositivos como list tiles) e seção
