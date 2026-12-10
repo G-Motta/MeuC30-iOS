@@ -24,11 +24,14 @@ enum ConnectionState: Equatable {
     }
 }
 
-/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.5: envia leituras de
-/// diagnóstico (GET) a pedido explícito e, como ÚNICA alteração, o SET
-/// de modo ANC (0311) — um por toque, sem reenvio automático, confirmado
-/// só pela releitura do GET 0310. Todos os outros SET/EQ/encontrar
-/// continuam bloqueados e sem código de envio.
+/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.6: envia leituras de
+/// diagnóstico (GET) a pedido explícito e duas alterações liberadas:
+/// o SET de modo ANC (0311, validado no hardware na v0.2.5) e aplicar
+/// EQ (0E02 vendor 001D, 9 frames, ainda não testado neste aparelho e
+/// sem leitura de confirmação). Um envio por toque, sem reenvio
+/// automático. Todos os outros SET/encontrar continuam bloqueados e
+/// sem código de envio; modo jogo foi removido da UI a pedido do
+/// usuário (só a leitura 030E segue no diagnóstico).
 final class BLEManager: NSObject, ObservableObject {
     @Published var bluetoothState: CBManagerState = .unknown
     @Published var connectionState: ConnectionState = .idle
@@ -40,8 +43,10 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var isRunningDiagnostics = false
     @Published var diagnosticPhase = "Parado"
     @Published var lastUpdate: Date?
-    /// Estado do envio de modo ANC (único controle liberado na v0.2.5).
+    /// Estado do envio de modo ANC (validado no hardware na v0.2.5).
     @Published var ancModeSendState: ANCModeSendState = .idle
+    /// Estado do envio de EQ (liberado para teste na v0.2.6).
+    @Published var eqSendState: EQSendState = .idle
     /// Firmware S22 lido NESTA conexão (resposta 8309 após conectar).
     /// Sem isso, os botões de modo ANC ficam desabilitados.
     @Published private(set) var firmwareS22ConfirmedThisSession = false
@@ -69,6 +74,16 @@ final class BLEManager: NSObject, ObservableObject {
     var canSetANCMode: Bool {
         isReady && firmwareS22ConfirmedThisSession
             && !isRunningDiagnostics && !ancModeSendState.isInProgress
+            && !eqSendState.isInProgress
+    }
+
+    /// Aplicar EQ exige o mesmo que o modo ANC: conexão pronta (notify
+    /// 1102 confirmado), firmware S22 lido nesta sessão e nada em
+    /// andamento (diagnóstico, ANC e EQ se excluem mutuamente).
+    var canApplyEQ: Bool {
+        isReady && firmwareS22ConfirmedThisSession
+            && !isRunningDiagnostics && !ancModeSendState.isInProgress
+            && !eqSendState.isInProgress
     }
 
     override init() {
@@ -146,6 +161,9 @@ final class BLEManager: NSObject, ObservableObject {
         if ancModeSendState.isInProgress {
             failANCModeSend(reason: reason)
         }
+        if eqSendState.isInProgress {
+            failEQSend(reason: reason)
+        }
         firmwareS22ConfirmedThisSession = false
         let affected = ([queue.current].compactMap { $0 } + queue.pending).map(\.specID)
         // Todo cancelamento aqui é por desconexão: nenhum callback atrasado
@@ -169,7 +187,8 @@ final class BLEManager: NSObject, ObservableObject {
     // timeout. Escrita confirmada NÃO significa comando executado.
 
     func runDiagnosticReads() {
-        guard isReady, !isRunningDiagnostics, !ancModeSendState.isInProgress else { return }
+        guard isReady, !isRunningDiagnostics, !ancModeSendState.isInProgress,
+              !eqSendState.isInProgress else { return }
         isRunningDiagnostics = true
         diagnosticPhase = "Na fila"
         for spec in CommandRegistry.diagnosticGets {
@@ -184,7 +203,7 @@ final class BLEManager: NSObject, ObservableObject {
         drainQueue()
     }
 
-    // MARK: - Modo ANC (único SET liberado na v0.2.5)
+    // MARK: - Modo ANC (SET validado na v0.2.5)
     //
     // Um SET por toque, nunca repetido automaticamente. O SET pode não
     // ter ACK: a confirmação é a releitura do GET 0310 (e 0324 para a
@@ -232,6 +251,47 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - Aplicar EQ (liberado para teste na v0.2.6)
+    //
+    // 9 frames 0E02 (vendor 001D), um por banda, pela fila existente,
+    // somente por toque explícito. Sem ACK/leitura de EQ conhecidos:
+    // escrita confirmada só avança para a próxima banda; o estado
+    // final é "enviado — sem confirmação de leitura". Se uma escrita
+    // falhar, o restante é cancelado e a banda é reportada.
+
+    func applyEQ(offsets: [Double]) {
+        guard canApplyEQ else {
+            logger.log("INFO", "Aplicar EQ recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        let clamped = EQModel.clamped(offsets)
+        eqSendState = .sending(bandIndex: 0, offsets: clamped)
+        for (index, frame) in EQApply.frames(offsets: clamped).enumerated() {
+            queue.enqueue(DiagnosticQueue.Item(
+                id: UUID(), specID: "eq-band-\(index + 1)", getCommand: EQApply.command,
+                data: frame, expectsReply: false))
+        }
+        logger.log("FILA", "Aplicar EQ: 9 frames 0E02 (vendor 001D) colocados na fila; ajustes \(clamped.map { EQModel.formattedDB($0) }.joined(separator: ", "))")
+        drainQueue()
+    }
+
+    /// Banda (0-based) de um item de EQ pelo specID "eq-band-N".
+    private func eqBandIndex(for specID: String) -> Int? {
+        guard specID.hasPrefix("eq-band-"),
+              let n = Int(specID.dropFirst("eq-band-".count)),
+              (1...EQModel.bands.count).contains(n) else { return nil }
+        return n - 1
+    }
+
+    private func failEQSend(reason: String) {
+        guard case .sending(let bandIndex, _) = eqSendState else { return }
+        let label = EQModel.bands[bandIndex].label
+        eqSendState = .failed(bandLabel: label, reason: reason)
+        logger.log("ERRO", "EQ não enviado por completo: falhou na banda \(label) (\(reason)). Restante cancelado, sem reenvio automático.")
+        // Para o restante: só há itens de EQ pendentes (exclusão mútua).
+        queue.cancelAll()
+    }
+
     private func drainQueue() {
         guard let peripheral, let characteristic = writeCharacteristic else { return }
         guard let item = queue.startNext() else {
@@ -254,6 +314,9 @@ final class BLEManager: NSObject, ObservableObject {
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 failANCModeSend(reason: "característica sem propriedade Write")
             }
+            if eqBandIndex(for: item.specID) != nil {
+                failEQSend(reason: "característica sem propriedade Write")
+            }
             drainQueue()
             return
         }
@@ -266,6 +329,9 @@ final class BLEManager: NSObject, ObservableObject {
             self.diagnosticPhase = "Timeout de escrita"
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 self.failANCModeSend(reason: "timeout de escrita")
+            }
+            if self.eqBandIndex(for: item.specID) != nil {
+                self.failEQSend(reason: "timeout de escrita")
             }
             self.drainQueue()
         }
@@ -520,6 +586,20 @@ extension BLEManager: CBPeripheralDelegate {
                 logger.log("INFO", "Escrita confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone; prazo de resposta iniciado agora",
                            characteristicUUID: characteristic.uuid.uuidString)
                 startReplyTimer(for: item)
+            } else if let bandIndex = eqBandIndex(for: item.specID) {
+                // Frame de EQ: sem ACK/leitura conhecidos. Escrita
+                // confirmada só avança; no fim, "enviado" sem confirmação.
+                if case .sending(_, let offsets) = eqSendState {
+                    if bandIndex == EQModel.bands.count - 1 {
+                        eqSendState = .sent(offsets: offsets)
+                        logger.log("INFO", "EQ enviado (9/9 frames escritos) — sem confirmação de leitura; confira pelo som/app oficial")
+                    } else {
+                        eqSendState = .sending(bandIndex: bandIndex + 1, offsets: offsets)
+                    }
+                }
+                logger.log("INFO", "Escrita do frame de EQ confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone",
+                           characteristicUUID: characteristic.uuid.uuidString)
+                drainQueue()
             } else {
                 // SET de modo ANC: sem ACK esperado. Escrita confirmada
                 // NÃO é execução; a releitura 0310 decide.
@@ -538,6 +618,9 @@ extension BLEManager: CBPeripheralDelegate {
             diagnosticPhase = "Erro de escrita"
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 failANCModeSend(reason: "erro de escrita: \(message)")
+            }
+            if eqBandIndex(for: item.specID) != nil {
+                failEQSend(reason: "erro de escrita: \(message)")
             }
             drainQueue()
         case .ignoredStale:

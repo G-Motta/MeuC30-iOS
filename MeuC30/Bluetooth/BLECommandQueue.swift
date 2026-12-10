@@ -20,9 +20,10 @@ struct DiagnosticQueue {
         let specID: String
         let getCommand: UInt16
         let data: Data
-        /// false só para o SET de modo ANC (v0.2.5): ele pode não ter ACK,
-        /// então a escrita confirmada conclui o item e a confirmação real
-        /// vem da releitura GET enfileirada em seguida. Leituras: true.
+        /// false para envios sem ACK esperado (SET de modo ANC e frames
+        /// de EQ): a escrita confirmada conclui o item. No ANC a
+        /// confirmação real vem da releitura GET seguinte; no EQ não
+        /// há leitura, então nada é dado como confirmado. Leituras: true.
         var expectsReply: Bool = true
         /// Comando de resposta esperado (GET com bit alto: 03xx -> 83xx).
         var expectedReply: UInt16 { getCommand | 0x8000 }

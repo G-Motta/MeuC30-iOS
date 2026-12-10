@@ -1,14 +1,17 @@
-# Meu C30 v0.2.5 — diagnóstico + modo ANC para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.2.6 — diagnóstico + modo ANC + EQ para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
-A v0.2.5 conecta, descobre serviços, confirma o notify e executa
+A v0.2.6 conecta, descobre serviços, confirma o notify e executa
 **leituras de diagnóstico** a pedido do usuário, registrando TX/RX com
-horário em milissegundos. Como única alteração liberada, os botões de
-modo **Normal/ANC/Transparência** enviam o SET 0311 (um por toque, sem
-reenvio automático, confirmado só pela releitura do fone). Todos os
-outros comandos de alteração (cenas, EQ, jogo, multipoint, toque, filme,
+horário em milissegundos. Alterações liberadas: os botões de modo
+**Normal/ANC/Transparência** (SET 0311, validado neste aparelho,
+confirmado só pela releitura) e **Aplicar EQ ao fone** (9 frames
+0E02 no vendor 001D, liberado para teste; sem leitura de confirmação,
+o app diz apenas "enviado"). Modo jogo foi removido da interface a
+pedido do usuário (só a leitura segue no diagnóstico). Todos os
+outros comandos de alteração (cenas, multipoint, toque, filme,
 volume de avisos, encontrar fone) continuam bloqueados. É melhor um
 botão claramente desabilitado do que um que finge funcionar.
 
@@ -25,10 +28,16 @@ botão claramente desabilitado do que um que finge funcionar.
 - **Hipótese:** ordem esquerdo (8306) / direito (8307) conforme
   documentação aberta — ainda não distinguida neste aparelho, pois ambos
   estavam em 100%; nomes das cenas ANC; demais significados.
-- **Confirmado por diferencial (2026-12-10):** GET 0310 = 0 Normal,
+- **Confirmado no aparelho (2026-12-10):** GET 0310 = 0 Normal,
   1 ANC, 2 Transparência; cena ativa 11 no Normal e 14 em
-  ANC/Transparência. O SET 0311 em si ainda **não** foi testado neste
-  aparelho — é o que a v0.2.5 vai testar, com confirmação por releitura.
+  ANC/Transparência; SET 0311=01 e =02 confirmados pela releitura e
+  pelo som de troca de modo do fone.
+- **EQ liberado para teste (v0.2.6):** comando 0E02 no vendor 001D
+  para o S22, 1 frame por banda, master -4,5 dB, ajuste do usuário
+  somado ao ganho-base Classic — curva em zero reproduz byte a byte
+  os frames Classic da gravação do app oficial num S22 de mesmo
+  firmware. Envio ainda **não** testado neste aparelho e sem leitura
+  de confirmação conhecida.
 - **Bloqueado:** toda outra alteração de estado; escrita/notify em
   FF12/FF14/FF15; atualização de firmware; reset de fábrica.
 

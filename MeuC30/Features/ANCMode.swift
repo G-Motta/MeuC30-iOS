@@ -9,8 +9,9 @@ import Foundation
 /// aberta do protocolo (tabela de comandos registrada no projeto);
 /// o frame segue o formato já observado nas leituras:
 /// FF 04 00 [comprimento] [vendor 000A] [comando] [payload].
-/// O SET ainda NÃO foi testado neste aparelho: quem confirma é a
-/// releitura do GET 0310 após o envio, nunca a escrita em si.
+/// O SET foi validado neste aparelho na v0.2.5 (2026-12-10):
+/// 0311=01 e 0311=02 confirmados pela releitura e pelo som do fone.
+/// Quem confirma continua sendo a releitura, nunca a escrita em si.
 enum ANCMode: UInt8, CaseIterable, Equatable {
     case normal = 0
     case anc = 1

@@ -170,7 +170,7 @@ struct StartView: View {
 
     private var resourcesCard: some View {
         Card(title: "Recursos", icon: "checkmark.shield") {
-            Text("Modo ANC/Transparência liberado para teste na v0.2.5 (confirmação por releitura). EQ, modo jogo, multipoint, toque, filme, volume de avisos e encontrar fone continuam bloqueados até validação neste aparelho.")
+            Text("Modo ANC/Transparência validado neste aparelho. Aplicar EQ liberado para teste na v0.2.6 (sem confirmação de leitura). Multipoint, toque, filme, volume de avisos e encontrar fone continuam bloqueados até validação.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -321,10 +321,11 @@ struct ANCSceneChip: View {
     }
 }
 
-// MARK: - EQ local (envio bloqueado)
+// MARK: - EQ (aplicar liberado para teste na v0.2.6)
 
 struct EqualizerView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var ble: BLEManager
     @State private var activeBandID: Int?
 
     private func setBand(_ band: EQBand, to rawValue: Double) {
@@ -350,21 +351,45 @@ struct EqualizerView: View {
     }
 
     private var eqCard: some View {
-        Card(title: "Equalizador (somente local)", icon: "waveform") {
-            StatusBadge(text: "Envio ao fone bloqueado")
+        Card(title: "Equalizador", icon: "waveform") {
+            StatusBadge(text: "Aplicar liberado para teste · sem confirmação de leitura")
             presetLine
             presetButtons
             activeBandHeader
             bandRows
             scaleLabels
             eqActions
-            BlockedNote(text: "Aplicar está desabilitado até o comando de EQ ser validado neste aparelho. Os ajustes acima são apenas locais.")
+            eqSendStatus
+        }
+    }
+
+    /// Curva atual é a última enviada por completo?
+    private var currentCurveWasSent: Bool {
+        ble.eqSendState.sentOffsets == EQModel.clamped(appState.eqOffsets)
+    }
+
+    @ViewBuilder
+    private var eqSendStatus: some View {
+        if let label = ble.eqSendState.label {
+            Text(label)
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if !ble.canApplyEQ && !ble.eqSendState.isInProgress {
+            Text("Para aplicar: conecte no fone e rode as leituras de diagnóstico uma vez (confirma o firmware nesta sessão).")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
     private var presetLine: some View {
-        let suffix: String = appState.eqHasLocalChanges ? " · alterações locais pendentes" : ""
-        return Text("Preset atual (visual): \(appState.eqPresetName)\(suffix)")
+        let suffix: String
+        if currentCurveWasSent {
+            suffix = " · curva enviada ao fone (sem confirmação de leitura)"
+        } else if appState.eqHasLocalChanges {
+            suffix = " · alterações locais pendentes"
+        } else {
+            suffix = ""
+        }
+        return Text("Preset atual: \(appState.eqPresetName)\(suffix)")
             .font(.footnote).foregroundStyle(.secondary)
     }
 
@@ -423,9 +448,11 @@ struct EqualizerView: View {
             Button("Restaurar padrão (local)") { appState.resetEQLocally() }
                 .buttonStyle(.bordered)
             Spacer()
-            Button("Aplicar ao fone") {}
-                .buttonStyle(.borderedProminent)
-                .disabled(true)
+            Button("Aplicar ao fone") {
+                ble.applyEQ(offsets: appState.eqOffsets)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!ble.canApplyEQ)
         }
     }
 }
@@ -540,7 +567,6 @@ struct ControlsView: View {
         Card(title: "Controles", icon: "slider.horizontal.3") {
             StatusBadge(text: ValidationStatus.blocked.rawValue)
             ControlRow(title: "ANC adaptativo ao ambiente", replyCommand: 0x8364)
-            ControlRow(title: "Modo jogo", replyCommand: 0x830E)
             ControlRow(title: "Conectar em dois aparelhos", replyCommand: 0x8314)
             touchRow
             ControlRow(title: "Modo filme", replyCommand: 0x8327)

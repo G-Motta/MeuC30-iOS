@@ -1,13 +1,14 @@
 import Foundation
 
-/// Registro de comandos conhecidos pelo código. v0.2.5: SOMENTE o modo
-/// ANC (SET 0311) é liberado, após diferencial via app oficial neste
-/// aparelho confirmar GET 0310 = 0 Normal / 1 ANC / 2 Transparência
-/// (2026-12-10); o SET em si ainda não foi testado no hardware e só é
-/// dado como confirmado após releitura. Todos os outros comandos de
-/// alteração continuam BLOQUEADOS, sem código de envio. As leituras
-/// (GET) só são enviadas quando o usuário toca em "Executar leituras
-/// de diagnóstico".
+/// Registro de comandos conhecidos pelo código. v0.2.6: liberados o
+/// modo ANC (SET 0311, validado no hardware na v0.2.5) e aplicar EQ
+/// (0E02 vendor 001D, frames da gravação oficial no S22; envio ainda
+/// não testado neste aparelho e sem leitura de confirmação). Modo
+/// jogo: controle removido a pedido do usuário, só a leitura segue
+/// no diagnóstico. Todos os outros comandos de alteração continuam
+/// BLOQUEADOS, sem código de envio. As leituras (GET) só são
+/// enviadas quando o usuário toca em "Executar leituras de
+/// diagnóstico".
 /// v0.2.4: significados de leitura confirmados pela captura de 2026-12-09
 /// comparada com prints do app oficial; ordem esquerdo/direito conforme
 /// documentação aberta, ainda não distinguida neste aparelho (ambos 100%).
@@ -38,9 +39,9 @@ enum CommandRegistry {
               payloadDescription: "GET sem payload", expectedReply: "8323 + [status, percentual]",
               capturedReply: "00 1E = 30%, igual ao app oficial (estojo confirmado)", status: .confirmed),
         .init(id: "anc-mode", name: "Modo ANC/transparência", getCommand: 0x0310, setCommand: 0x0311,
-              payloadDescription: "SET 0311 com 1 byte: 0 Normal, 1 ANC, 2 Transparência (valores confirmados por diferencial; SET ainda não testado neste aparelho)",
+              payloadDescription: "SET 0311 com 1 byte: 0 Normal, 1 ANC, 2 Transparência (validado neste aparelho na v0.2.5)",
               expectedReply: "8310 + [status, valor]; confirmação só pela releitura do GET 0310",
-              capturedReply: "00 00 Normal, 00 01 ANC, 00 02 Transparência (diferencial 2026-12-10)", status: .untested),
+              capturedReply: "00 00 Normal, 00 01 ANC, 00 02 Transparência; SET 01/02 confirmado por releitura e som (2026-12-10)", status: .confirmed),
         .init(id: "anc-level", name: "Nível/cena ANC", getCommand: 0x0324, setCommand: 0x0325,
               payloadDescription: "SET com 1 byte (valores não comprovados)",
               expectedReply: "8324 + pares (código bruto, ativo); nomes não inventados",
@@ -48,9 +49,10 @@ enum CommandRegistry {
         .init(id: "anc-env", name: "ANC adaptativo ao ambiente", getCommand: 0x0364, setCommand: 0x0365,
               payloadDescription: "SET 0/1 (hipótese)", expectedReply: "8364 + [status, valor] (hipótese)",
               capturedReply: "nenhuma neste aparelho", status: .blocked),
-        .init(id: "game", name: "Modo jogo", getCommand: 0x030E, setCommand: 0x030F,
-              payloadDescription: "SET 0/1 (hipótese)", expectedReply: "830E + [status, valor] (hipótese)",
-              capturedReply: "nenhuma neste aparelho", status: .blocked),
+        .init(id: "game", name: "Modo jogo (somente leitura)", getCommand: 0x030E, setCommand: nil,
+              payloadDescription: "controle removido a pedido do usuário; só leitura no diagnóstico",
+              expectedReply: "830E + [status, valor]",
+              capturedReply: "00 00 nas capturas", status: .blocked),
         .init(id: "multipoint", name: "Dois aparelhos", getCommand: 0x0314, setCommand: 0x0315,
               payloadDescription: "SET 0/1 (hipótese)", expectedReply: "8314 + [status, valor] (hipótese)",
               capturedReply: "nenhuma neste aparelho", status: .blocked),
@@ -71,8 +73,9 @@ enum CommandRegistry {
               payloadDescription: "SET 0/1 (hipótese)", expectedReply: "desconhecida",
               capturedReply: "nenhuma neste aparelho", status: .blocked),
         .init(id: "eq", name: "Equalizador 9 bandas", getCommand: nil, setCommand: 0x0E02,
-              payloadDescription: "vendor 001D, 1 frame/banda (não comprovado neste aparelho)",
-              expectedReply: "desconhecida", capturedReply: "nenhuma neste aparelho", status: .blocked),
+              payloadDescription: "vendor 001D, 1 frame/banda: [9, índice, master -4,5dB×60, Hz×3, (base+ajuste)×60, Q×4096] BE; liberado para teste, envio não testado neste aparelho",
+              expectedReply: "sem leitura de EQ conhecida; resposta espontânea é só registrada no log",
+              capturedReply: "frames Classic da gravação oficial no S22 (curva em zero reproduz byte a byte)", status: .untested),
     ]
 
     /// Leituras que o diagnóstico pode enviar (somente leitura).

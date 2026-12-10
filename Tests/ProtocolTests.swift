@@ -293,15 +293,20 @@ final class SafetyTests: XCTestCase {
         XCTAssertFalse(ids.contains("find-left"))
         XCTAssertFalse(ids.contains("find-right"))
         XCTAssertFalse(ids.contains("eq"))
-        // v0.2.5: só o modo ANC sai de bloqueado (SET ainda não testado
-        // no hardware); todo o resto continua bloqueado.
+        // v0.2.6: modo ANC confirmado no hardware; aplicar EQ liberado
+        // para teste (não testado); todo o resto continua bloqueado.
+        // Modo jogo não tem SET no registro (removido a pedido).
         for spec in CommandRegistry.all where spec.setCommand != nil {
-            if spec.id == "anc-mode" {
+            switch spec.id {
+            case "anc-mode":
+                XCTAssertEqual(spec.status, .confirmed, spec.id)
+            case "eq":
                 XCTAssertEqual(spec.status, .untested, spec.id)
-            } else {
+            default:
                 XCTAssertEqual(spec.status, .blocked, spec.id)
             }
         }
+        XCTAssertNil(CommandRegistry.all.first { $0.id == "game" }?.setCommand)
     }
 
     func testEQClamp() {
@@ -431,5 +436,83 @@ final class ANCModeTests: XCTestCase {
         XCTAssertEqual(result, .accepted(item: set))
         // Sem esperar ACK: a releitura já pode sair.
         XCTAssertEqual(queue.startNext(), confirm)
+    }
+}
+
+/// v0.2.6: codificação dos frames de EQ (0E02, vendor 001D).
+/// Vetores: payloads Classic da gravação do app oficial num C30 S22
+/// de mesmo firmware — curva em zero (ajustes 0) tem que reproduzir
+/// byte a byte. Ganho enviado = base Classic + ajuste do usuário.
+final class EQApplyTests: XCTestCase {
+    func testFlatCurveMatchesOfficialClassicFrames() {
+        let expectedPayloads = [
+            "09 01 FE F2 00 3C FD A8 18 00",
+            "09 02 FE F2 01 E0 FE 20 16 66",
+            "09 03 FE F2 03 84 FE D4 0C CC",
+            "09 04 FE F2 09 60 FF 4C 10 00",
+            "09 05 FE F2 15 18 00 BA 18 00",
+            "09 06 FE F2 20 D0 00 B4 18 00",
+            "09 07 FE F2 3A 98 FF 10 10 00",
+            "09 08 FE F2 5D C0 00 F0 13 33",
+            "09 09 FE F2 BB 80 00 F0 08 00",
+        ]
+        let frames = EQApply.frames(offsets: Array(repeating: 0, count: 9))
+        XCTAssertEqual(frames.count, 9)
+        for (frame, payload) in zip(frames, expectedPayloads) {
+            XCTAssertEqual(PeatsProtocol.hex(frame),
+                           "FF 04 00 0A 00 1D 0E 02 " + payload)
+        }
+    }
+
+    func testOffsetAddedToBaseGainIncludingNegatives() {
+        // Banda 20 Hz: base -10 + ajuste +6 = -4 dB -> -240 = FF 10.
+        var offsets = Array(repeating: 0.0, count: 9)
+        offsets[0] = 6
+        XCTAssertEqual(PeatsProtocol.hex(EQApply.frames(offsets: offsets)[0]),
+                       "FF 04 00 0A 00 1D 0E 02 09 01 FE F2 00 3C FF 10 18 00")
+        // Banda 16K: base +4 + ajuste -6 = -2 dB -> -120 = FF 88;
+        // frequência 16000x3 = 48000 = BB 80; Q 0,5x4096 = 08 00.
+        offsets = Array(repeating: 0.0, count: 9)
+        offsets[8] = -6
+        XCTAssertEqual(PeatsProtocol.hex(EQApply.frames(offsets: offsets)[8]),
+                       "FF 04 00 0A 00 1D 0E 02 09 09 FE F2 BB 80 FF 88 08 00")
+        // Ajuste fora da faixa é quantizado/limitado antes de codificar.
+        offsets[8] = -99
+        XCTAssertEqual(PeatsProtocol.hex(EQApply.frames(offsets: offsets)[8]),
+                       "FF 04 00 0A 00 1D 0E 02 09 09 FE F2 BB 80 FF 88 08 00")
+    }
+
+    func testSendStateLabelsNeverClaimConfirmation() {
+        XCTAssertFalse(EQSendState.idle.isInProgress)
+        XCTAssertTrue(EQSendState.sending(bandIndex: 0, offsets: []).isInProgress)
+        XCTAssertFalse(EQSendState.sent(offsets: []).isInProgress)
+        XCTAssertNil(EQSendState.idle.label)
+        XCTAssertTrue(EQSendState.sent(offsets: []).label?
+            .contains("sem confirmação de leitura") == true)
+        XCTAssertTrue(EQSendState.failed(bandLabel: "16K", reason: "x").label?
+            .contains("banda 16K") == true)
+        XCTAssertEqual(EQSendState.sent(offsets: [1, 2]).sentOffsets, [1, 2])
+        XCTAssertNil(EQSendState.idle.sentOffsets)
+    }
+
+    func testQueueEQFramesCompleteOnWriteWithoutReply() {
+        var queue = DiagnosticQueue()
+        let frames = EQApply.frames(offsets: Array(repeating: 0, count: 9))
+        for (index, frame) in frames.enumerated() {
+            queue.enqueue(DiagnosticQueue.Item(
+                id: UUID(), specID: "eq-band-\(index + 1)",
+                getCommand: EQApply.command, data: frame, expectsReply: false))
+        }
+        for _ in 0..<9 {
+            XCTAssertNotNil(queue.startNext())
+            let result = queue.handleWriteCallback(
+                characteristicUUID: "00001101-D102-11E1-9B23-00025B00A5A5",
+                expectedCharacteristicUUID: "00001101-D102-11E1-9B23-00025B00A5A5",
+                errorMessage: nil)
+            guard case .accepted = result else {
+                return XCTFail("escrita de frame EQ não aceita: \(result)")
+            }
+        }
+        XCTAssertTrue(queue.isIdle)
     }
 }

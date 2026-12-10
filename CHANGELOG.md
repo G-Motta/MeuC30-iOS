@@ -1,5 +1,22 @@
 # Histórico de alterações
 
+## v0.2.6 — 2026-12-10
+- Desbloqueia SOMENTE "Aplicar EQ ao fone" (escolha do usuário),
+  além do modo ANC já validado. Modo jogo removido da interface a
+  pedido do usuário; só a leitura 030E segue no diagnóstico.
+- Frame EQ do S22: vendor 001D, comando 0E02 (não 0E01), 1 frame
+  por banda, payload [9, índice, master -4,5 dB×60, Hz×3,
+  (base Classic + ajuste)×60, Q×4096 truncado] em big-endian.
+  Curva em zero reproduz byte a byte os frames Classic da gravação
+  do app oficial num C30 S22 de mesmo firmware.
+- Envio seguro: só com notify confirmado + firmware S22 lido na
+  sessão, por toque explícito, 9 frames pela fila, sem reenvio
+  automático; falha numa banda para o restante e reporta a banda.
+  Sem leitura de EQ conhecida: estado final é "enviado — sem
+  confirmação de leitura", nunca "confirmado".
+- Versão 0.2.6, build 8. Envio de EQ ainda não testado no hardware:
+  compilar não prova funcionamento no fone.
+
 ## v0.2.5 — 2026-12-10
 - Desbloqueia SOMENTE os botões de modo Normal/ANC/Transparência,
   após diferencial via app oficial neste aparelho confirmar

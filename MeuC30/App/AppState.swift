@@ -8,8 +8,9 @@ final class AppState: ObservableObject {
         didSet { persistEQ() }
     }
     @Published var eqPresetName: String = "Personalizado"
-    /// Há alterações locais ainda não aplicadas ao fone (na v0.2, aplicar
-    /// está bloqueado, então isto é sempre "pendente" após mexer).
+    /// Há alterações locais desde o último preset/edição. Se a curva
+    /// atual é a última enviada, a tela mostra isso pelo estado do
+    /// BLEManager (eqSendState), não por esta flag.
     @Published var eqHasLocalChanges = false
 
     init() {

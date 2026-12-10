@@ -240,6 +240,33 @@ def _():
     assert anc_mode_label(bytes([0,2])) == "Transparência (confirmado)"
     assert "Código bruto 03" in anc_mode_label(bytes([0,3]))
     assert anc_mode_label(b"") is None
+# v0.2.6: frames de EQ 0E02 vendor 001D. Payload [9, indice, master
+# -4.5x60 s16BE, Hzx3 u16BE, (base+ajuste)x60 s16BE, Qx4096 truncado].
+EQ_BANDS = [(20,1.5,-10.0),(160,1.4,-8.0),(300,0.8,-5.0),(800,1.0,-3.0),
+            (1800,1.5,3.1),(2800,1.5,3.0),(5000,1.0,-4.0),(8000,1.2,4.0),
+            (16000,0.5,4.0)]
+def eq_frame(index, offset):
+    hz,q,base = EQ_BANDS[index]
+    offset = max(-6.0, min(6.0, round(offset/0.5)*0.5))
+    payload = bytes([9, index+1]) + struct.pack(">hHhH", round(-4.5*60),
+        hz*3, round((base+offset)*60), int(q*4096))
+    return frame(0x001D, 0x0E02, payload)
+
+@test("eq: curva em zero reproduz frames Classic da gravacao oficial S22")
+def _():
+    expected = ["0901fef2003cfda81800","0902fef201e0fe201666",
+        "0903fef20384fed40ccc","0904fef20960ff4c1000",
+        "0905fef2151800ba1800","0906fef220d000b41800",
+        "0907fef23a98ff101000","0908fef25dc000f01333",
+        "0909fef2bb8000f00800"]
+    for i, payload in enumerate(expected):
+        assert eq_frame(i, 0).hex() == "ff04000a001d0e02" + payload, i
+@test("eq: ajuste somado a base, ganhos negativos e 16k")
+def _():
+    assert eq_frame(0, 6).hex() == "ff04000a001d0e020901fef2003cff101800"
+    assert eq_frame(8, -6).hex() == "ff04000a001d0e020909fef2bb80ff880800"
+    assert eq_frame(8, -99) == eq_frame(8, -6)
+
 @test("fila: SET sem ACK conclui na escrita e libera releitura")
 def _():
     q=Queue(); q.enqueue(("anc-mode-set",0x0311,False)); q.enqueue(("anc-mode-confirm",0x0310))

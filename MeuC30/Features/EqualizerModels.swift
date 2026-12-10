@@ -1,8 +1,10 @@
 import Foundation
 
-/// Bandas exibidas na tela de EQ. Frequências/Q/ganhos vieram do código da
-/// v0.1 e NÃO foram comprovados neste aparelho: servem só para a interface
-/// local. Nenhum frame de EQ é enviado na v0.2.
+/// Bandas do EQ do C30 S22: frequências, Q e ganhos-base da curva
+/// Classic conforme gravação do app oficial num S22 de mesmo firmware
+/// (pesquisa aberta registrada no projeto). O ajuste do usuário é
+/// somado ao ganho-base ao aplicar (ver EQApply.swift); o envio ainda
+/// não foi testado neste aparelho.
 struct EQBand: Identifiable {
     let id: Int
     let hz: Int
@@ -32,7 +34,8 @@ enum EQModel {
     ]
     static let offsetRange: ClosedRange<Double> = -6...6
 
-    /// Presets apenas visuais/locais — não são calibração oficial.
+    /// Presets locais de ajuste (somados à base Classic ao aplicar);
+    /// não são os presets oficiais do app da SOUNDPEATS.
     static let presets: [(name: String, offsets: [Double])] = [
         ("Classic", [0, 0, 0, 0, 0, 0, 0, 0, 0]),
         ("Graves", [4, 3, 2, 0, 0, 0, 0, 0, 0]),
