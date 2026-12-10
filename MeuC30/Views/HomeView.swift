@@ -572,7 +572,7 @@ struct ControlsView: View {
                 Button("Cancelar", role: .cancel) {}
             }
             .onAppear { syncPromptVolumeDraft() }
-            .onChange(of: ble.observed[0x8319]?.payload) { syncPromptVolumeDraft() }
+            .onChange(of: ble.observed[0x8319]?.payload) { _ in syncPromptVolumeDraft() }
         }
     }
 
