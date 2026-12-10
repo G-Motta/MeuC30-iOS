@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 
+// Nota de manutenção (v0.2.4): as telas abaixo são quebradas em subviews
+// pequenas de propósito. Expressões SwiftUI grandes num único `body`
+// estouraram o tempo de type-check do compilador no CI (run #7,
+// "unable to type-check this expression in reasonable time" em ANCView e
+// EqualizerView). Manter cada subview curta e com tipos explícitos onde
+// houver condicional de cor/fonte.
+
 struct HomeView: View {
     var body: some View {
         TabView {
@@ -65,86 +72,136 @@ struct StartView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Card(title: "Meu C30", icon: "headphones") {
-                        Text(ble.connectionState.label)
-                            .foregroundStyle(.secondary)
-                        if let firmware = ble.observed[0x8309],
-                           let text = ReadOnlyState.firmwareText(payload: firmware.payload) {
-                            Text("Firmware (confirmado): \(text)")
-                                .font(.footnote.monospaced())
-                        }
-                        if ble.isReady {
-                            HStack {
-                                Button(ble.isRunningDiagnostics ? "Lendo…" : "Executar leituras de diagnóstico") {
-                                    ble.runDiagnosticReads()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(ble.isRunningDiagnostics)
-                                Spacer()
-                                Button("Desconectar", role: .destructive) { ble.disconnect() }
-                            }
-                            Text("Somente leitura: envia apenas consultas (GET). Nenhum comando de alteração é enviado. Fase: \(ble.diagnosticPhase)")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        } else if case .scanning = ble.connectionState {
-                            Button("Cancelar procura") { ble.stopScan() }
-                                .buttonStyle(.bordered)
-                        } else {
-                            Button("Procurar meu fone") { ble.startScan() }
-                                .buttonStyle(.borderedProminent)
-                        }
-                        ForEach(ble.devices) { device in
-                            Button { ble.connect(to: device) } label: {
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(device.name).font(.headline)
-                                        Text("\(device.candidateReason) · sinal \(device.rssi) dBm")
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text("Conectar")
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(ble.isReady)
-                        }
-                    }
-
-                    Card(title: "Bateria", icon: "battery.75percent") {
-                        StatusBadge(text: "Estojo confirmado · ordem E/D a distinguir")
-                        Text("Estojo (8323) confirmado contra o app oficial. Esquerdo (8306) e direito (8307) seguem a documentação aberta do protocolo, mas a ordem ainda não foi distinguida neste aparelho: na captura ambos estavam em 100%.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        ForEach([(UInt16(0x8306), "Esquerdo"), (0x8307, "Direito"), (0x8323, "Estojo")], id: \.0) { command, name in
-                            HStack {
-                                Text(name)
-                                Text(String(format: "(%04X)", command))
-                                    .font(.footnote.monospaced()).foregroundStyle(.secondary)
-                                Spacer()
-                                if let observed = ble.observed[command],
-                                   let percent = ReadOnlyState.percent(payload: observed.payload) {
-                                    Text("\(percent)%").font(.headline.monospaced())
-                                } else if let observed = ble.observed[command] {
-                                    Text("payload \(observed.payloadHex)")
-                                        .font(.footnote.monospaced())
-                                } else {
-                                    Text("Não identificado")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        if let last = ble.lastUpdate {
-                            Text("Última atualização: \(last.formatted(date: .omitted, time: .standard))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Card(title: "Recursos", icon: "checkmark.shield") {
-                        Text("ANC, EQ, modo jogo, multipoint, toque, filme, volume de avisos e encontrar fone estão previstos na interface, mas bloqueados até validação com captura + teste neste aparelho.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                    connectionCard
+                    batteryCard
+                    resourcesCard
                 }
                 .padding()
             }
             .navigationTitle("Meu C30")
+        }
+    }
+
+    private var connectionCard: some View {
+        Card(title: "Meu C30", icon: "headphones") {
+            Text(ble.connectionState.label)
+                .foregroundStyle(.secondary)
+            firmwareLine
+            connectionActions
+            ForEach(ble.devices) { device in
+                deviceButton(device)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var firmwareLine: some View {
+        if let firmware = ble.observed[0x8309],
+           let text = ReadOnlyState.firmwareText(payload: firmware.payload) {
+            Text("Firmware (confirmado): \(text)")
+                .font(.footnote.monospaced())
+        }
+    }
+
+    @ViewBuilder
+    private var connectionActions: some View {
+        if ble.isReady {
+            readyActions
+        } else if case .scanning = ble.connectionState {
+            Button("Cancelar procura") { ble.stopScan() }
+                .buttonStyle(.bordered)
+        } else {
+            Button("Procurar meu fone") { ble.startScan() }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var readyActions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button(ble.isRunningDiagnostics ? "Lendo…" : "Executar leituras de diagnóstico") {
+                    ble.runDiagnosticReads()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(ble.isRunningDiagnostics)
+                Spacer()
+                Button("Desconectar", role: .destructive) { ble.disconnect() }
+            }
+            Text("Somente leitura: envia apenas consultas (GET). Nenhum comando de alteração é enviado. Fase: \(ble.diagnosticPhase)")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func deviceButton(_ device: DiscoveredDevice) -> some View {
+        Button { ble.connect(to: device) } label: {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(device.name).font(.headline)
+                    Text("\(device.candidateReason) · sinal \(device.rssi) dBm")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("Conectar")
+            }
+        }
+        .buttonStyle(.bordered)
+        .disabled(ble.isReady)
+    }
+
+    private var batteryCard: some View {
+        Card(title: "Bateria", icon: "battery.75percent") {
+            StatusBadge(text: "Estojo confirmado · ordem E/D a distinguir")
+            Text("Estojo (8323) confirmado contra o app oficial. Esquerdo (8306) e direito (8307) seguem a documentação aberta do protocolo, mas a ordem ainda não foi distinguida neste aparelho: na captura ambos estavam em 100%.")
+                .font(.footnote).foregroundStyle(.secondary)
+            BatteryRow(name: "Esquerdo", command: 0x8306)
+            BatteryRow(name: "Direito", command: 0x8307)
+            BatteryRow(name: "Estojo", command: 0x8323)
+            lastUpdateLine
+        }
+    }
+
+    @ViewBuilder
+    private var lastUpdateLine: some View {
+        if let last = ble.lastUpdate {
+            Text("Última atualização: \(last.formatted(date: .omitted, time: .standard))")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var resourcesCard: some View {
+        Card(title: "Recursos", icon: "checkmark.shield") {
+            Text("ANC, EQ, modo jogo, multipoint, toque, filme, volume de avisos e encontrar fone estão previstos na interface, mas bloqueados até validação com captura + teste neste aparelho.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct BatteryRow: View {
+    @EnvironmentObject private var ble: BLEManager
+    let name: String
+    let command: UInt16
+
+    var body: some View {
+        HStack {
+            Text(name)
+            Text(String(format: "(%04X)", command))
+                .font(.footnote.monospaced()).foregroundStyle(.secondary)
+            Spacer()
+            valueText
+        }
+    }
+
+    @ViewBuilder
+    private var valueText: some View {
+        if let observed = ble.observed[command],
+           let percent = ReadOnlyState.percent(payload: observed.payload) {
+            Text("\(percent)%").font(.headline.monospaced())
+        } else if let observed = ble.observed[command] {
+            Text("payload \(observed.payloadHex)")
+                .font(.footnote.monospaced())
+        } else {
+            Text("Não identificado")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
@@ -158,44 +215,75 @@ struct ANCView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Card(title: "Cancelamento de ruído", icon: "ear") {
-                        StatusBadge(text: ValidationStatus.blocked.rawValue)
-                        if let observed = ble.observed[0x8310],
-                           let label = ReadOnlyState.ancModeLabel(payload: observed.payload) {
-                            Text("Modo atual (somente leitura): \(label)")
-                                .font(.footnote)
-                        } else {
-                            Text("Estado atual: não identificado (execute as leituras de diagnóstico).")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if let observed = ble.observed[0x8324],
-                           let scenes = ReadOnlyState.ancScenes(payload: observed.payload) {
-                            Text("Cenas (códigos brutos, sem nomes inventados):")
-                                .font(.footnote).foregroundStyle(.secondary)
-                            HStack(spacing: 8) {
-                                ForEach(scenes) { scene in
-                                    Text(scene.codeHex)
-                                        .font(.footnote.monospaced().bold(scene.isActive))
-                                        .padding(.horizontal, 8).padding(.vertical, 3)
-                                        .background(scene.isActive ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12),
-                                                    in: Capsule())
-                                }
-                            }
-                            Text("Código destacado = cena ativa na resposta 8324.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        HStack(spacing: 8) {
-                            ForEach(["Normal", "ANC", "Transparência"], id: \.self) { title in
-                                Button(title) {}.buttonStyle(.bordered).disabled(true)
-                            }
-                        }
-                        BlockedNote(text: "Botões desabilitados: alteração de modo/cena ainda não validada neste aparelho.")
-                    }
+                    ancCard
                 }
                 .padding()
             }
             .navigationTitle("ANC")
         }
+    }
+
+    private var ancCard: some View {
+        Card(title: "Cancelamento de ruído", icon: "ear") {
+            StatusBadge(text: ValidationStatus.blocked.rawValue)
+            modeLine
+            scenesSection
+            modeButtons
+            BlockedNote(text: "Botões desabilitados: alteração de modo/cena ainda não validada neste aparelho.")
+        }
+    }
+
+    @ViewBuilder
+    private var modeLine: some View {
+        if let observed = ble.observed[0x8310],
+           let label = ReadOnlyState.ancModeLabel(payload: observed.payload) {
+            Text("Modo atual (somente leitura): \(label)")
+                .font(.footnote)
+        } else {
+            Text("Estado atual: não identificado (execute as leituras de diagnóstico).")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var scenesSection: some View {
+        if let observed = ble.observed[0x8324],
+           let scenes = ReadOnlyState.ancScenes(payload: observed.payload) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Cenas (códigos brutos, sem nomes inventados):")
+                    .font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach(scenes) { scene in
+                        ANCSceneChip(scene: scene)
+                    }
+                }
+                Text("Código destacado = cena ativa na resposta 8324.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var modeButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(["Normal", "ANC", "Transparência"], id: \.self) { title in
+                Button(title) {}.buttonStyle(.bordered).disabled(true)
+            }
+        }
+    }
+}
+
+struct ANCSceneChip: View {
+    let scene: ReadOnlyState.ANCScene
+
+    var body: some View {
+        let background: Color = scene.isActive
+            ? Color.accentColor.opacity(0.25)
+            : Color.secondary.opacity(0.12)
+        let font: Font = .footnote.monospaced().bold(scene.isActive)
+        Text(scene.codeHex)
+            .font(font)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(background, in: Capsule())
     }
 }
 
@@ -215,97 +303,182 @@ struct EqualizerView: View {
         }
     }
 
-    /// Marcas a cada 1 dB (-6...+6), com a linha do zero destacada.
-    private var tickMarks: some View {
-        HStack(spacing: 0) {
-            ForEach(-6...6, id: \.self) { db in
-                Rectangle()
-                    .fill(db == 0 ? Color.accentColor : Color.secondary.opacity(0.45))
-                    .frame(width: db == 0 ? 2 : 1, height: db == 0 ? 10 : 6)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .frame(height: 10)
-        .accessibilityHidden(true)
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Card(title: "Equalizador (somente local)", icon: "waveform") {
-                        StatusBadge(text: "Envio ao fone bloqueado")
-                        Text("Preset atual (visual): \(appState.eqPresetName)\(appState.eqHasLocalChanges ? " · alterações locais pendentes" : "")")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            ForEach(EQModel.presets, id: \.name) { preset in
-                                Button(preset.name) {
-                                    appState.applyPresetLocally(name: preset.name, offsets: preset.offsets)
-                                }
-                                .buttonStyle(.bordered).font(.footnote)
-                            }
-                        }
-                        if let activeBandID,
-                           let band = EQModel.bands.first(where: { $0.id == activeBandID }) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(band.label)
-                                    .font(.headline.monospaced())
-                                Text(EQModel.formattedDB(appState.eqOffsets[band.id]))
-                                    .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .accessibilityLabel("Banda \(band.label), \(EQModel.formattedDB(appState.eqOffsets[band.id]))")
-                        } else {
-                            Text("Arraste uma banda: encaixe de 0,5 dB, marcas a cada 1 dB.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                        }
-                        ForEach(EQModel.bands) { band in
-                            HStack(spacing: 8) {
-                                Text(band.label)
-                                    .font(.caption.monospaced().bold(activeBandID == band.id))
-                                    .frame(width: 44, alignment: .trailing)
-                                VStack(spacing: 0) {
-                                    Slider(value: Binding(
-                                        get: { appState.eqOffsets[band.id] },
-                                        set: { setBand(band, to: $0) }
-                                    ), in: EQModel.offsetRange, step: EQModel.stepDB) { editing in
-                                        activeBandID = editing ? band.id : nil
-                                    }
-                                    tickMarks
-                                }
-                                Text(EQModel.formattedDB(appState.eqOffsets[band.id]))
-                                    .font(.caption.monospaced().bold(activeBandID == band.id))
-                                    .frame(width: 64, alignment: .leading)
-                            }
-                            .padding(.vertical, 2)
-                            .background(activeBandID == band.id ? Color.accentColor.opacity(0.12) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 8))
-                        }
-                        HStack {
-                            Text("-6 dB").font(.caption2).foregroundStyle(.secondary)
-                            Spacer()
-                            Text("0").font(.caption2.bold()).foregroundStyle(Color.accentColor)
-                            Spacer()
-                            Text("+6 dB").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 52)
-                        HStack {
-                            Button("Restaurar padrão (local)") { appState.resetEQLocally() }
-                                .buttonStyle(.bordered)
-                            Spacer()
-                            Button("Aplicar ao fone") {}
-                                .buttonStyle(.borderedProminent)
-                                .disabled(true)
-                        }
-                        BlockedNote(text: "Aplicar está desabilitado até o comando de EQ ser validado neste aparelho. Os ajustes acima são apenas locais.")
-                    }
+                    eqCard
                 }
                 .padding()
             }
             .navigationTitle("Equalizador")
         }
+    }
+
+    private var eqCard: some View {
+        Card(title: "Equalizador (somente local)", icon: "waveform") {
+            StatusBadge(text: "Envio ao fone bloqueado")
+            presetLine
+            presetButtons
+            activeBandHeader
+            bandRows
+            scaleLabels
+            eqActions
+            BlockedNote(text: "Aplicar está desabilitado até o comando de EQ ser validado neste aparelho. Os ajustes acima são apenas locais.")
+        }
+    }
+
+    private var presetLine: some View {
+        let suffix: String = appState.eqHasLocalChanges ? " · alterações locais pendentes" : ""
+        return Text("Preset atual (visual): \(appState.eqPresetName)\(suffix)")
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private var presetButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(EQModel.presets, id: \.name) { preset in
+                Button(preset.name) {
+                    appState.applyPresetLocally(name: preset.name, offsets: preset.offsets)
+                }
+                .buttonStyle(.bordered).font(.footnote)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var activeBandHeader: some View {
+        if let activeBandID,
+           let band = EQModel.bands.first(where: { $0.id == activeBandID }) {
+            ActiveBandHeader(band: band, valueDB: appState.eqOffsets[band.id])
+        } else {
+            Text("Arraste uma banda: encaixe de 0,5 dB, marcas a cada 1 dB.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var bandRows: some View {
+        VStack(spacing: 12) {
+            ForEach(EQModel.bands) { band in
+                EQBandRow(
+                    band: band,
+                    value: appState.eqOffsets[band.id],
+                    isActive: activeBandID == band.id,
+                    onChange: { setBand(band, to: $0) },
+                    onEditing: { editing in
+                        activeBandID = editing ? band.id : nil
+                    }
+                )
+            }
+        }
+    }
+
+    private var scaleLabels: some View {
+        HStack {
+            Text("-6 dB").font(.caption2).foregroundStyle(.secondary)
+            Spacer()
+            Text("0").font(.caption2.bold()).foregroundStyle(Color.accentColor)
+            Spacer()
+            Text("+6 dB").font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 52)
+    }
+
+    private var eqActions: some View {
+        HStack {
+            Button("Restaurar padrão (local)") { appState.resetEQLocally() }
+                .buttonStyle(.bordered)
+            Spacer()
+            Button("Aplicar ao fone") {}
+                .buttonStyle(.borderedProminent)
+                .disabled(true)
+        }
+    }
+}
+
+struct ActiveBandHeader: View {
+    let band: EQBand
+    let valueDB: Double
+
+    var body: some View {
+        let formatted: String = EQModel.formattedDB(valueDB)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(band.label)
+                .font(.headline.monospaced())
+            Text(formatted)
+                .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.accentColor)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Banda \(band.label), \(formatted)")
+    }
+}
+
+struct EQBandRow: View {
+    let band: EQBand
+    let value: Double
+    let isActive: Bool
+    let onChange: (Double) -> Void
+    let onEditing: (Bool) -> Void
+
+    var body: some View {
+        let labelFont: Font = .caption.monospaced().bold(isActive)
+        let background: Color = isActive ? Color.accentColor.opacity(0.12) : Color.clear
+        HStack(spacing: 8) {
+            Text(band.label)
+                .font(labelFont)
+                .frame(width: 44, alignment: .trailing)
+            VStack(spacing: 0) {
+                slider
+                EQTickMarks()
+            }
+            Text(EQModel.formattedDB(value))
+                .font(labelFont)
+                .frame(width: 64, alignment: .leading)
+        }
+        .padding(.vertical, 2)
+        .background(background, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var slider: some View {
+        let binding = Binding<Double>(
+            get: { value },
+            set: { onChange($0) }
+        )
+        return Slider(
+            value: binding,
+            in: EQModel.offsetRange,
+            step: EQModel.stepDB,
+            onEditingChanged: onEditing
+        )
+    }
+}
+
+/// Marcas a cada 1 dB (-6...+6), com a linha do zero destacada.
+struct EQTickMarks: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(-6...6, id: \.self) { db in
+                EQTick(db: db)
+            }
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
+}
+
+struct EQTick: View {
+    let db: Int
+
+    var body: some View {
+        let isZero: Bool = db == 0
+        let fill: Color = isZero ? Color.accentColor : Color.secondary.opacity(0.45)
+        let width: CGFloat = isZero ? 2 : 1
+        let height: CGFloat = isZero ? 10 : 6
+        Rectangle()
+            .fill(fill)
+            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -314,80 +487,117 @@ struct EqualizerView: View {
 struct ControlsView: View {
     @EnvironmentObject private var ble: BLEManager
 
-    private func row(_ title: String, replyCommand: UInt16?) -> some View {
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    controlsCard
+                    findCard
+                }
+                .padding()
+            }
+            .navigationTitle("Controles")
+        }
+    }
+
+    private var controlsCard: some View {
+        Card(title: "Controles", icon: "slider.horizontal.3") {
+            StatusBadge(text: ValidationStatus.blocked.rawValue)
+            ControlRow(title: "ANC adaptativo ao ambiente", replyCommand: 0x8364)
+            ControlRow(title: "Modo jogo", replyCommand: 0x830E)
+            ControlRow(title: "Conectar em dois aparelhos", replyCommand: 0x8314)
+            touchRow
+            ControlRow(title: "Modo filme", replyCommand: 0x8327)
+            promptVolumeSection
+            BlockedNote(text: "Interruptores desabilitados até cada comando ser validado. Nenhum estado é fingido.")
+        }
+    }
+
+    private var touchRow: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let replyCommand, let observed = ble.observed[replyCommand] {
-                    Text("Resposta bruta: payload \(observed.payloadHex)")
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
-                } else {
-                    Text("Estado: não identificado")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("Desativar controles de toque")
+                touchStateLine
             }
             Spacer()
             Toggle("", isOn: .constant(false)).labelsHidden().disabled(true)
         }
     }
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    Card(title: "Controles", icon: "slider.horizontal.3") {
-                        StatusBadge(text: ValidationStatus.blocked.rawValue)
-                        row("ANC adaptativo ao ambiente", replyCommand: 0x8364)
-                        row("Modo jogo", replyCommand: 0x830E)
-                        row("Conectar em dois aparelhos", replyCommand: 0x8314)
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Desativar controles de toque")
-                                if let observed = ble.observed[0x8312],
-                                   let label = ReadOnlyState.touchDisableLabel(payload: observed.payload) {
-                                    Text("Estado (somente leitura): \(label)")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                } else {
-                                    Text("Estado: não identificado")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            Toggle("", isOn: .constant(false)).labelsHidden().disabled(true)
-                        }
-                        row("Modo filme", replyCommand: 0x8327)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Volume dos avisos de voz")
-                            if let observed = ble.observed[0x8319],
-                               let percent = ReadOnlyState.percent(payload: observed.payload) {
-                                Text("Valor atual (somente leitura): \(percent)")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Slider(value: .constant(Double(percent)), in: 0...100).disabled(true)
-                            } else {
-                                Text("Estado: não identificado")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Slider(value: .constant(0), in: 0...100).disabled(true)
-                            }
-                        }
-                        BlockedNote(text: "Interruptores desabilitados até cada comando ser validado. Nenhum estado é fingido.")
-                    }
-                    Card(title: "Encontrar fones", icon: "location") {
-                        Text("Antes de qualquer som de localização, tire os fones do ouvido.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        HStack {
-                            Button("Encontrar esquerdo") {}.buttonStyle(.bordered).disabled(true)
-                            Button("Parar esquerdo") {}.buttonStyle(.bordered).disabled(true)
-                        }
-                        HStack {
-                            Button("Encontrar direito") {}.buttonStyle(.bordered).disabled(true)
-                            Button("Parar direito") {}.buttonStyle(.bordered).disabled(true)
-                        }
-                        BlockedNote(text: "Bloqueado: comandos 033A/033B são hipótese, sem prova neste aparelho.")
-                    }
-                }
-                .padding()
+    @ViewBuilder
+    private var touchStateLine: some View {
+        if let observed = ble.observed[0x8312],
+           let label = ReadOnlyState.touchDisableLabel(payload: observed.payload) {
+            Text("Estado (somente leitura): \(label)")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Text("Estado: não identificado")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var promptVolumeSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Volume dos avisos de voz")
+            promptVolumeValue
+        }
+    }
+
+    @ViewBuilder
+    private var promptVolumeValue: some View {
+        if let observed = ble.observed[0x8319],
+           let percent = ReadOnlyState.percent(payload: observed.payload) {
+            Text("Valor atual (somente leitura): \(percent)")
+                .font(.caption).foregroundStyle(.secondary)
+            Slider(value: .constant(Double(percent)), in: 0...100).disabled(true)
+        } else {
+            Text("Estado: não identificado")
+                .font(.caption).foregroundStyle(.secondary)
+            Slider(value: .constant(0), in: 0...100).disabled(true)
+        }
+    }
+
+    private var findCard: some View {
+        Card(title: "Encontrar fones", icon: "location") {
+            Text("Antes de qualquer som de localização, tire os fones do ouvido.")
+                .font(.footnote).foregroundStyle(.secondary)
+            HStack {
+                Button("Encontrar esquerdo") {}.buttonStyle(.bordered).disabled(true)
+                Button("Parar esquerdo") {}.buttonStyle(.bordered).disabled(true)
             }
-            .navigationTitle("Controles")
+            HStack {
+                Button("Encontrar direito") {}.buttonStyle(.bordered).disabled(true)
+                Button("Parar direito") {}.buttonStyle(.bordered).disabled(true)
+            }
+            BlockedNote(text: "Bloqueado: comandos 033A/033B são hipótese, sem prova neste aparelho.")
+        }
+    }
+}
+
+struct ControlRow: View {
+    @EnvironmentObject private var ble: BLEManager
+    let title: String
+    let replyCommand: UInt16?
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                stateLine
+            }
+            Spacer()
+            Toggle("", isOn: .constant(false)).labelsHidden().disabled(true)
+        }
+    }
+
+    @ViewBuilder
+    private var stateLine: some View {
+        if let replyCommand, let observed = ble.observed[replyCommand] {
+            Text("Resposta bruta: payload \(observed.payloadHex)")
+                .font(.caption.monospaced()).foregroundStyle(.secondary)
+        } else {
+            Text("Estado: não identificado")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
