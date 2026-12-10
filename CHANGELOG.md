@@ -1,5 +1,22 @@
 # Histórico de alterações
 
+## v0.3.0 — 2026-12-10 (Etapa 1 Nothing UI)
+- Fundação visual: novo `MeuC30/DesignSystem/` com tokens
+  (preto/branco/cinzas, vermelho só acento pontual, espaçamentos
+  4–64, divisórias hairline, cantos retos, mono do sistema) e
+  componentes reutilizáveis (NSectionLabel, NSpecRow, NButton,
+  NChip, NListTile, NDivider, NBatteryBar segmentada).
+- Tema só escuro, fundo preto, sem azul padrão; ícone próprio
+  do app (asset catalog, PNG 1024).
+- Tela Início reformulada: cabeçalho técnico, estado da conexão,
+  firmware como spec row, bateria L/R/estojo com barras
+  segmentadas e estados honestos curtos. Removidos o aviso de
+  ordem E/D (ordem confirmada no hardware) e o card Recursos.
+- ANC/EQ/Controles/diagnóstico: só legibilidade no tema escuro;
+  redesign é Etapa 2/3. Multipoint permanece (remoção na Etapa 3).
+- Nenhuma mudança em Bluetooth/Features/Protocol, comandos ou
+  estados. Versão 0.3.0, build 11.
+
 ## v0.2.8 — 2026-12-10
 - Liberados, por autorização do usuário e com SET documentado +
   confirmação por releitura: desativar toque (0313/0312), dois

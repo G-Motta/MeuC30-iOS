@@ -20,6 +20,8 @@ struct HomeView: View {
             ControlsView()
                 .tabItem { Label("Controles", systemImage: "slider.horizontal.3") }
         }
+        .toolbarBackground(NColor.black, for: .tabBar)
+        .toolbarColorScheme(.dark, for: .tabBar)
     }
 }
 
@@ -32,23 +34,26 @@ struct Card<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: icon).font(.headline)
+            Label(title.uppercased(), systemImage: icon)
+                .font(NFont.label()).tracking(2)
+                .foregroundStyle(NColor.windowGrey)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        .padding(NSpace.lg)
+        .background(NColor.black)
+        .overlay(Rectangle().stroke(NColor.divider, lineWidth: 1))
     }
 }
 
 struct StatusBadge: View {
     let text: String
     var body: some View {
-        Text(text)
-            .font(.caption.bold())
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Color.orange.opacity(0.18), in: Capsule())
-            .foregroundStyle(.orange)
+        Text(text.uppercased())
+            .font(NFont.label(10)).tracking(1.5)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .overlay(Rectangle().stroke(NColor.windowGrey.opacity(0.6), lineWidth: 1))
+            .foregroundStyle(NColor.windowGrey)
     }
 }
 
@@ -57,11 +62,11 @@ struct BlockedNote: View {
     var body: some View {
         Label(text, systemImage: "lock.fill")
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(NColor.windowGrey)
     }
 }
 
-// MARK: - Início / conexão / bateria bruta
+// MARK: - Início (Etapa 1 Nothing UI, v0.3.0)
 
 struct StartView: View {
     @EnvironmentObject private var ble: BLEManager
@@ -69,92 +74,96 @@ struct StartView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    connectionCard
-                    batteryCard
-                    resourcesCard
+                VStack(alignment: .leading, spacing: NSpace.xl) {
+                    header
+                    connectionSection
+                    batterySection
                 }
-                .padding()
+                .padding(.horizontal, NSpace.margin)
+                .padding(.vertical, NSpace.xl)
             }
-            .navigationTitle("Meu C30")
+            .navigationBarHidden(true)
+            .nScreen()
         }
     }
 
-    private var connectionCard: some View {
-        Card(title: "Meu C30", icon: "headphones") {
-            Text(ble.connectionState.label)
-                .foregroundStyle(.secondary)
-            firmwareLine
+    private var header: some View {
+        VStack(alignment: .leading, spacing: NSpace.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
+                Text("MEU C30")
+                    .font(NFont.mono(24, weight: .bold))
+                    .tracking(2)
+                Circle().fill(NColor.red).frame(width: 8, height: 8)
+                Spacer()
+                Text("SOUNDPEATS")
+                    .font(NFont.label(10)).tracking(2)
+                    .foregroundStyle(NColor.windowGrey)
+            }
+            NDivider()
+            connectionStateLine
+        }
+    }
+
+    private var connectionStateLine: some View {
+        HStack(spacing: NSpace.sm) {
+            Circle()
+                .fill(ble.isReady ? NColor.white : NColor.windowGrey.opacity(0.5))
+                .frame(width: 7, height: 7)
+            Text(ble.connectionState.label.uppercased())
+                .font(NFont.label(11)).tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
+            Spacer()
+        }
+    }
+
+    private var connectionSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Conexão")
+            firmwareRow
             connectionActions
             ForEach(ble.devices) { device in
-                deviceButton(device)
+                deviceTile(device)
+                NDivider()
             }
         }
     }
 
     @ViewBuilder
-    private var firmwareLine: some View {
+    private var firmwareRow: some View {
         if let firmware = ble.observed[0x8309],
            let text = ReadOnlyState.firmwareText(payload: firmware.payload) {
-            Text("Firmware (confirmado): \(text)")
-                .font(.footnote.monospaced())
+            NSpecRow(label: "Firmware", value: text)
         }
     }
 
     @ViewBuilder
     private var connectionActions: some View {
         if ble.isReady {
-            readyActions
+            NButton(title: "Desconectar", destructive: true) { ble.disconnect() }
         } else if case .scanning = ble.connectionState {
-            Button("Cancelar procura") { ble.stopScan() }
-                .buttonStyle(.bordered)
+            NButton(title: "Cancelar procura") { ble.stopScan() }
         } else {
-            Button("Procurar meu fone") { ble.startScan() }
-                .buttonStyle(.borderedProminent)
+            NButton(title: "Procurar meu fone", filled: true) { ble.startScan() }
         }
     }
 
-    private var readyActions: some View {
-        HStack {
-            Spacer()
-            Button("Desconectar", role: .destructive) { ble.disconnect() }
-        }
-    }
-
-    private func deviceButton(_ device: DiscoveredDevice) -> some View {
-        Button { ble.connect(to: device) } label: {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(device.name).font(.headline)
-                    Text("\(device.candidateReason) · sinal \(device.rssi) dBm")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("Conectar")
-            }
-        }
-        .buttonStyle(.bordered)
+    private func deviceTile(_ device: DiscoveredDevice) -> some View {
+        NListTile(
+            title: device.name,
+            detail: "\(device.candidateReason) · \(device.rssi) dBm"
+        ) { ble.connect(to: device) }
         .disabled(ble.isReady)
+        .opacity(ble.isReady ? 0.35 : 1)
     }
 
-    private var batteryCard: some View {
-        Card(title: "Bateria", icon: "battery.75percent") {
-            StatusBadge(text: "Estojo confirmado · ordem E/D a distinguir")
-            Text("Estojo (8323) confirmado contra o app oficial. Esquerdo (8306) e direito (8307) seguem a documentação aberta do protocolo, mas a ordem ainda não foi distinguida neste aparelho: na captura ambos estavam em 100%. Leitura automática ao conectar e a cada 90s com o app aberto; valor desatualizado aparece esmaecido com o horário, e sem leitura confiável aparece Indisponível.")
-                .font(.footnote).foregroundStyle(.secondary)
+    private var batterySection: some View {
+        VStack(alignment: .leading, spacing: NSpace.lg) {
+            NSectionLabel(text: "Bateria")
             BatteryRow(component: .left)
             BatteryRow(component: .right)
             BatteryRow(component: .case_)
-            Button("Atualizar bateria") { ble.refreshBattery() }
-                .buttonStyle(.bordered)
+            NButton(title: "Atualizar bateria") { ble.refreshBattery() }
                 .disabled(!ble.canRefreshBattery)
-        }
-    }
-
-    private var resourcesCard: some View {
-        Card(title: "Recursos", icon: "checkmark.shield") {
-            Text("Modo ANC/Transparência, EQ e bateria validados neste aparelho. Toque, dois aparelhos, volume dos avisos e cenas ANC liberados com confirmação por releitura. Diagnóstico fica em Controles, no fim da tela.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
@@ -164,29 +173,43 @@ struct BatteryRow: View {
     let component: BatteryComponent
 
     var body: some View {
-        HStack {
-            Text(component.label)
-            Text(String(format: "(%04X)", component.replyCommand))
-                .font(.footnote.monospaced()).foregroundStyle(.secondary)
-            Spacer()
-            valueText
+        let reading = ble.batteryReading(component)
+        VStack(alignment: .leading, spacing: NSpace.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(component.label.uppercased())
+                    .font(NFont.label()).tracking(2)
+                    .foregroundStyle(NColor.windowGrey)
+                Spacer()
+                valueText(reading)
+            }
+            NBatteryBar(percent: barPercent(reading),
+                        dimmed: reading.availability == .stale)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText(reading))
+    }
+
+    private func barPercent(_ reading: BatteryReading) -> Int? {
+        switch reading.availability {
+        case .confirmed, .stale: return reading.percent
+        case .unknown, .unavailable: return nil
         }
     }
 
     @ViewBuilder
-    private var valueText: some View {
-        let reading = ble.batteryReading(component)
+    private func valueText(_ reading: BatteryReading) -> some View {
         switch reading.availability {
         case .confirmed:
             if let percent = reading.percent {
-                Text("\(percent)%").font(.headline.monospaced())
+                Text("\(percent)%").font(NFont.mono(28, weight: .bold))
             } else {
                 unavailableText
             }
         case .stale:
             if let percent = reading.percent, let updated = reading.lastUpdated {
-                Text("\(percent)% · última leitura \(updated.formatted(date: .omitted, time: .shortened))")
-                    .font(.footnote.monospaced()).foregroundStyle(.secondary)
+                Text("\(percent)% · \(updated.formatted(date: .omitted, time: .shortened))")
+                    .font(NFont.mono(15))
+                    .foregroundStyle(NColor.windowGrey)
             } else {
                 unavailableText
             }
@@ -196,8 +219,20 @@ struct BatteryRow: View {
     }
 
     private var unavailableText: some View {
-        Text("Indisponível")
-            .font(.footnote).foregroundStyle(.secondary)
+        Text("INDISPONÍVEL")
+            .font(NFont.label(11)).tracking(1.5)
+            .foregroundStyle(NColor.windowGrey)
+    }
+
+    private func accessibilityText(_ reading: BatteryReading) -> String {
+        switch reading.availability {
+        case .confirmed:
+            return "\(component.label): \(reading.percent.map { "\($0) por cento" } ?? "indisponível")"
+        case .stale:
+            return "\(component.label): última leitura \(reading.percent.map { "\($0) por cento" } ?? "indisponível")"
+        case .unknown, .unavailable:
+            return "\(component.label): indisponível"
+        }
     }
 }
 
@@ -215,6 +250,7 @@ struct ANCView: View {
                 .padding()
             }
             .navigationTitle("ANC")
+            .nScreen()
         }
     }
 
@@ -226,7 +262,7 @@ struct ANCView: View {
             modeButtons
             sendStateLine
             Text("Um envio por toque, sem repetição automática: a confirmação vem da releitura do fone. Toque numa cena para aplicá-la.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(NColor.windowGrey)
         }
     }
 
@@ -238,7 +274,7 @@ struct ANCView: View {
                 .font(.footnote)
         } else {
             Text("Estado atual: não identificado (execute as leituras de diagnóstico).")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(NColor.windowGrey)
         }
     }
 
@@ -248,7 +284,7 @@ struct ANCView: View {
            let scenes = ReadOnlyState.ancScenes(payload: observed.payload) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Cenas (códigos brutos, sem nomes inventados):")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(NColor.windowGrey)
                 HStack(spacing: 8) {
                     ForEach(scenes) { scene in
                         Button { ble.setANCScene(code: scene.code) } label: {
@@ -259,7 +295,7 @@ struct ANCView: View {
                     }
                 }
                 Text("Código destacado = cena ativa na resposta 8324.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(NColor.windowGrey)
                 if let label = ble.ancSceneSendState.label {
                     Text(label).font(.footnote)
                 }
@@ -298,10 +334,10 @@ struct ANCView: View {
             Text(label).font(.footnote)
         } else if ble.isReady && !ble.firmwareS22ConfirmedThisSession {
             Text("Aguardando a leitura automática confirmar o firmware S22 nesta conexão para liberar os botões.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(NColor.windowGrey)
         } else if !ble.isReady {
             Text("Conecte no fone para liberar os botões.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(NColor.windowGrey)
         }
     }
 }
@@ -311,15 +347,17 @@ struct ANCSceneChip: View {
 
     var body: some View {
         let background: Color = scene.isActive
-            ? Color.accentColor.opacity(0.25)
-            : Color.secondary.opacity(0.12)
+            ? NColor.white
+            : Color.clear
         let font: Font = scene.isActive
             ? Font.footnote.monospaced().bold()
             : Font.footnote.monospaced()
         Text(scene.codeHex)
             .font(font)
+            .foregroundStyle(scene.isActive ? NColor.black : NColor.white)
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(background, in: Capsule())
+            .background(background)
+            .overlay(Rectangle().stroke(NColor.windowGrey.opacity(0.6), lineWidth: 1))
     }
 }
 
@@ -349,6 +387,7 @@ struct EqualizerView: View {
                 .padding()
             }
             .navigationTitle("Equalizador")
+            .nScreen()
         }
     }
 
@@ -374,11 +413,11 @@ struct EqualizerView: View {
     private var eqSendStatus: some View {
         if let label = ble.eqSendState.label {
             Text(label)
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(NColor.windowGrey)
         }
         if !ble.canApplyEQ && !ble.eqSendState.isInProgress {
             Text("Para aplicar: conecte no fone e aguarde a leitura automática confirmar o firmware nesta sessão.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(NColor.windowGrey)
         }
     }
 
@@ -392,7 +431,7 @@ struct EqualizerView: View {
             suffix = ""
         }
         return Text("Preset atual: \(appState.eqPresetName)\(suffix)")
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote).foregroundStyle(NColor.windowGrey)
     }
 
     private var presetButtons: some View {
@@ -413,7 +452,7 @@ struct EqualizerView: View {
             ActiveBandHeader(band: band, valueDB: appState.eqOffsets[band.id])
         } else {
             Text("Arraste uma banda: encaixe de 0,5 dB, marcas a cada 1 dB.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(NColor.windowGrey)
                 .frame(maxWidth: .infinity)
         }
     }
@@ -436,11 +475,11 @@ struct EqualizerView: View {
 
     private var scaleLabels: some View {
         HStack {
-            Text("-6 dB").font(.caption2).foregroundStyle(.secondary)
+            Text("-6 dB").font(.caption2).foregroundStyle(NColor.windowGrey)
             Spacer()
-            Text("0").font(.caption2.bold()).foregroundStyle(Color.accentColor)
+            Text("0").font(.caption2.bold()).foregroundStyle(NColor.white)
             Spacer()
-            Text("+6 dB").font(.caption2).foregroundStyle(.secondary)
+            Text("+6 dB").font(.caption2).foregroundStyle(NColor.windowGrey)
         }
         .padding(.horizontal, 52)
     }
@@ -470,7 +509,7 @@ struct ActiveBandHeader: View {
                 .font(.headline.monospaced())
             Text(formatted)
                 .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(NColor.white)
         }
         .frame(maxWidth: .infinity)
         .accessibilityLabel("Banda \(band.label), \(formatted)")
@@ -488,7 +527,7 @@ struct EQBandRow: View {
         let labelFont: Font = isActive
             ? Font.caption.monospaced().bold()
             : Font.caption.monospaced()
-        let background: Color = isActive ? Color.accentColor.opacity(0.12) : Color.clear
+        let background: Color = isActive ? NColor.faint : Color.clear
         HStack(spacing: 8) {
             Text(band.label)
                 .font(labelFont)
@@ -502,7 +541,7 @@ struct EQBandRow: View {
                 .frame(width: 64, alignment: .leading)
         }
         .padding(.vertical, 2)
-        .background(background, in: RoundedRectangle(cornerRadius: 8))
+        .background(background)
     }
 
     private var slider: some View {
@@ -537,7 +576,7 @@ struct EQTick: View {
 
     var body: some View {
         let isZero: Bool = db == 0
-        let fill: Color = isZero ? Color.accentColor : Color.secondary.opacity(0.45)
+        let fill: Color = isZero ? NColor.white : NColor.windowGrey.opacity(0.45)
         let width: CGFloat = isZero ? 2 : 1
         let height: CGFloat = isZero ? 10 : 6
         Rectangle()
@@ -565,6 +604,7 @@ struct ControlsView: View {
                 .padding()
             }
             .navigationTitle("Controles")
+            .nScreen()
             .confirmationDialog(
                 "Alterar dois aparelhos pode desconectar e reconfigurar o fone. Continuar?",
                 isPresented: $showMultipointConfirm, titleVisibility: .visible) {
@@ -594,7 +634,7 @@ struct ControlsView: View {
             adaptiveRow
             if !ble.canSendControl {
                 Text("Para alterar: conecte no fone e aguarde a leitura automática confirmar o firmware nesta sessão.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(NColor.windowGrey)
             }
         }
     }
@@ -602,7 +642,7 @@ struct ControlsView: View {
     @ViewBuilder
     private func stateLine(_ state: ControlSendState) -> some View {
         if let label = state.label {
-            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(label).font(.footnote).foregroundStyle(NColor.windowGrey)
         }
     }
 
@@ -618,7 +658,7 @@ struct ControlsView: View {
                 Text("Desativar controles de toque")
                 Text(observedBool(0x8312) == nil ? "Estado: aguardando leitura"
                      : "Estado lido do fone")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(NColor.windowGrey)
             }
             Spacer()
             Toggle("", isOn: Binding(
@@ -634,7 +674,7 @@ struct ControlsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Conectar em dois aparelhos")
                 Text("Pode desconectar/reconfigurar o fone ao alterar.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(NColor.windowGrey)
             }
             Spacer()
             Toggle("", isOn: Binding(
@@ -665,7 +705,7 @@ struct ControlsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("ANC adaptativo ao ambiente")
                 Text(adaptiveStateText)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(NColor.windowGrey)
             }
             Spacer()
             Toggle("", isOn: .constant(observedBool(0x8364) ?? false))
@@ -684,7 +724,7 @@ struct ControlsView: View {
         } label: {
             Card(title: "Diagnóstico (avançado)", icon: "stethoscope") {
                 Text("Leituras manuais, serviços e log TX/RX, para manutenção.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(NColor.windowGrey)
             }
         }
         .buttonStyle(.plain)

@@ -10,6 +10,8 @@ struct MeuC30App: App {
             HomeView()
                 .environmentObject(ble)
                 .environmentObject(appState)
+                .preferredColorScheme(.dark)
+                .tint(NColor.white)
         }
     }
 }

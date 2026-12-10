@@ -9,6 +9,13 @@ targets:
     platform: iOS
     sources:
       - MeuC30
+    preBuildScripts:
+      - name: Gerar icone do app
+        script: |
+          ICON_DIR="$SRCROOT/MeuC30/Assets.xcassets/AppIcon.appiconset"
+          if [ -f "$ICON_DIR/icon-1024.png.b64" ]; then
+            base64 -D -i "$ICON_DIR/icon-1024.png.b64" -o "$ICON_DIR/icon-1024.png" || base64 -d "$ICON_DIR/icon-1024.png.b64" > "$ICON_DIR/icon-1024.png"
+          fi
     info:
       path: MeuC30/Info.plist
       properties:
@@ -26,8 +33,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.meuc30
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.9"
-        MARKETING_VERSION: "0.2.8"
-        CURRENT_PROJECT_VERSION: "10"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "11"
       configs:
         Release:
           STRIP_INSTALLED_PRODUCT: YES

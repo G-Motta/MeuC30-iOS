@@ -1,0 +1,210 @@
+import SwiftUI
+
+// Sistema visual do Meu C30 (Etapa 1 da reformulação Nothing UI,
+// v0.3.0): tradução das diretrizes do repositório de referência
+// (alzabirr/nothing-ui) para SwiftUI nativo. Preto/branco/cinzas,
+// vermelho só como acento pontual, cantos retos, divisórias finas,
+// tipografia do sistema com mono para números e rótulos técnicos.
+// Fontes proprietárias da Nothing não são usadas.
+
+enum NColor {
+    static let black = Color(red: 0, green: 0, blue: 0)                 // #000000
+    static let white = Color(red: 1, green: 1, blue: 1)                 // #FFFFFF
+    static let windowGrey = Color(red: 0.694, green: 0.702, blue: 0.702) // #B1B3B3
+    static let nGrey = Color(red: 0.863, green: 0.843, blue: 0.824)      // #DCD7D2
+    static let red = Color(red: 0.784, green: 0.063, blue: 0.180)        // #C8102E
+    static let divider = Color.white.opacity(0.18)
+    static let faint = Color.white.opacity(0.08)
+}
+
+enum NSpace {
+    static let xs: CGFloat = 4
+    static let sm: CGFloat = 8
+    static let md: CGFloat = 12
+    static let lg: CGFloat = 16
+    static let xl: CGFloat = 24
+    static let xxl: CGFloat = 32
+    static let huge: CGFloat = 48
+    static let margin: CGFloat = 20
+}
+
+enum NFont {
+    static func label(_ size: CGFloat = 11) -> Font {
+        .system(size: size, weight: .medium, design: .monospaced)
+    }
+    static func mono(_ size: CGFloat = 15, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
+    }
+    static func headline(_ size: CGFloat = 40) -> Font {
+        .system(size: size, weight: .bold, design: .default)
+    }
+    static func body(_ size: CGFloat = 16) -> Font {
+        .system(size: size, weight: .regular, design: .default)
+    }
+}
+
+/// Fundo padrão das telas: preto, texto branco.
+struct NScreenBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(NColor.black.ignoresSafeArea())
+            .foregroundStyle(NColor.white)
+    }
+}
+
+extension View {
+    func nScreen() -> some View { modifier(NScreenBackground()) }
+}
+
+struct NDivider: View {
+    var body: some View {
+        Rectangle().fill(NColor.divider).frame(height: 0.5)
+    }
+}
+
+/// Rótulo de seção: mono, caixa alta, tracking largo, com divisória.
+struct NSectionLabel: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: NSpace.sm) {
+            Text(text.uppercased())
+                .font(NFont.label())
+                .tracking(2)
+                .foregroundStyle(NColor.windowGrey)
+            NDivider()
+        }
+    }
+}
+
+/// Linha técnica rótulo/valor.
+struct NSpecRow: View {
+    let label: String
+    let value: String
+    var valueColor: Color = NColor.white
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label.uppercased())
+                .font(NFont.label())
+                .tracking(1.5)
+                .foregroundStyle(NColor.windowGrey)
+            Spacer()
+            Text(value)
+                .font(NFont.mono(14))
+                .foregroundStyle(valueColor)
+        }
+    }
+}
+
+/// Botão reto: preenchido (branco/preto) ou contorno.
+struct NButton: View {
+    let title: String
+    var filled: Bool = false
+    var destructive: Bool = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let foreground: Color = filled ? NColor.black
+            : (destructive ? NColor.red : NColor.white)
+        let background: Color = filled ? NColor.white : Color.clear
+        let border: Color = filled ? NColor.white
+            : (destructive ? NColor.red.opacity(0.6) : NColor.windowGrey.opacity(0.6))
+        Button(action: action) {
+            Text(title.uppercased())
+                .font(NFont.label(12))
+                .tracking(1.5)
+                .foregroundStyle(foreground)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, NSpace.md)
+                .background(background)
+                .overlay(Rectangle().stroke(border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.35)
+    }
+}
+
+/// Chip selecionável de cantos retos (modos, cenas, presets).
+struct NChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let foreground: Color = isSelected ? NColor.black : NColor.white
+        let background: Color = isSelected ? NColor.white : Color.clear
+        let border: Color = isSelected ? NColor.white : NColor.windowGrey.opacity(0.6)
+        Button(action: action) {
+            Text(title)
+                .font(NFont.mono(13, weight: isSelected ? .bold : .regular))
+                .foregroundStyle(foreground)
+                .padding(.horizontal, NSpace.md)
+                .padding(.vertical, NSpace.sm)
+                .background(background)
+                .overlay(Rectangle().stroke(border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.35)
+    }
+}
+
+/// Linha de lista tocável com título, detalhe mono e chevron.
+struct NListTile: View {
+    let title: String
+    let detail: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: NSpace.md) {
+                VStack(alignment: .leading, spacing: NSpace.xs) {
+                    Text(title).font(NFont.body(16)).foregroundStyle(NColor.white)
+                    Text(detail)
+                        .font(NFont.mono(11))
+                        .foregroundStyle(NColor.windowGrey)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NColor.windowGrey)
+            }
+            .padding(.vertical, NSpace.md)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Barra de bateria segmentada (10 segmentos). Percentual nil =
+/// sem leitura confiável: segmentos vazios, nenhum número inventado.
+/// Vermelho só como acento quando o nível está baixo (<= 20%).
+struct NBatteryBar: View {
+    let percent: Int?
+    var dimmed: Bool = false
+
+    private var filledSegments: Int {
+        guard let percent else { return 0 }
+        return Int((Double(percent) / 10.0).rounded())
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<10, id: \.self) { index in
+                segment(index)
+            }
+        }
+        .opacity(dimmed ? 0.45 : 1)
+        .accessibilityHidden(true)
+    }
+
+    private func segment(_ index: Int) -> some View {
+        let isFilled: Bool = index < filledSegments
+        let low: Bool = (percent ?? 100) <= 20
+        let fill: Color = isFilled
+            ? (low ? NColor.red : NColor.white)
+            : NColor.faint
+        return Rectangle().fill(fill).frame(height: 14)
+    }
+}

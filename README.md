@@ -1,4 +1,4 @@
-# Meu C30 v0.2.8 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.3.0 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
@@ -57,6 +57,7 @@ MeuC30/Bluetooth/   constantes, fila de escrita, BLEManager
 MeuC30/Protocol/    frame/parser, registro de comandos, logger
 MeuC30/Features/    estados de validação e modelo de EQ local
 MeuC30/Views/       Início, ANC, EQ, Controles, Diagnóstico
+MeuC30/DesignSystem/ tokens e componentes Nothing UI (Etapa 1)
 Tests/              testes unitários (parser, fila, EQ, bloqueios)
 tools/              validador Python (não prova aceitação pelo fone)
 docs/               auditoria e roteiro de teste no aparelho

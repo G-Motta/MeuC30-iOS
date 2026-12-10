@@ -12,7 +12,7 @@ struct DiagnosticsView: View {
                         Text("Envia somente consultas (GET), uma por vez. Escrita confirmada pelo Bluetooth não é comando executado: o prazo de resposta só começa após essa confirmação.")
                         Text("Fase atual: \(ble.diagnosticPhase)")
                             .font(.footnote.bold())
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(NColor.windowGrey)
                         Button(ble.isRunningDiagnostics ? "Executando…" : "Executar leituras") {
                             ble.runDiagnosticReads()
                         }
@@ -24,10 +24,10 @@ struct DiagnosticsView: View {
                                     Text(spec.name).font(.footnote.bold())
                                     Spacer()
                                     Text(spec.getCommand.map { String(format: "%04X", $0) } ?? "—")
-                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        .font(.caption.monospaced()).foregroundStyle(NColor.windowGrey)
                                 }
                                 Text(ble.readResults[spec.id]?.label ?? ReadResult.notRun.label)
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(NColor.windowGrey)
                             }
                         }
                     }
@@ -37,7 +37,7 @@ struct DiagnosticsView: View {
                             .font(.footnote)
                         if ble.servicesInfo.isEmpty {
                             Text("Nenhum serviço descoberto ainda. Conecte no fone.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundStyle(NColor.windowGrey)
                         }
                         ForEach(ble.servicesInfo) { service in
                             VStack(alignment: .leading, spacing: 2) {
@@ -45,7 +45,7 @@ struct DiagnosticsView: View {
                                 ForEach(service.characteristics, id: \.self) { characteristic in
                                     Text(characteristic)
                                         .font(.caption2.monospaced())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(NColor.windowGrey)
                                 }
                             }
                         }
@@ -79,6 +79,7 @@ struct DiagnosticsView: View {
                 .padding()
             }
             .navigationTitle("Diagnóstico")
+            .nScreen()
     }
 
     private func exportLog() {
