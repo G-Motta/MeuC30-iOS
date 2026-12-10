@@ -17,13 +17,106 @@ jobs:
       - name: Gerar projeto Xcode
         run: xcodegen generate
 
+      # O runner macos-15 nem sempre traz um simulador iPhone concreto
+      # (run #8 falhou sem destino iPhone 16). Escolhe dinamicamente:
+      # 1) iPhone disponível existente; 2) cria device se houver runtime iOS;
+      # 3) baixa a plataforma iOS se não houver runtime e tenta de novo.
+      - name: Selecionar simulador iPhone
+        id: simulator
+        run: |
+          set -euo pipefail
+          echo "== Runtimes disponíveis =="
+          xcrun simctl list runtimes || true
+          echo "== Dispositivos disponíveis =="
+          xcrun simctl list devices available || true
+
+          pick_existing_udid() {
+            xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              m = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              version = (int(m.group(1)), int(m.group(2)))
+              if version[0] < 16:
+                  continue
+              for d in devices:
+                  name = d.get("name", "")
+                  if d.get("isAvailable") and name.startswith("iPhone"):
+                      candidates.append((name == "iPhone 16", version, name, d["udid"]))
+          if candidates:
+              candidates.sort(reverse=True)
+              print(candidates[0][3])
+          '
+          }
+
+          pick_ios_runtime() {
+            xcrun simctl list runtimes -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for r in data.get("runtimes", []):
+              ident = r.get("identifier", "")
+              m = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)$", ident)
+              if not m or not r.get("isAvailable", True):
+                  continue
+              version = (int(m.group(1)), int(m.group(2)))
+              if version[0] >= 16:
+                  candidates.append((version, ident))
+          if candidates:
+              candidates.sort(reverse=True)
+              print(candidates[0][1])
+          '
+          }
+
+          pick_iphone_devicetype() {
+            xcrun simctl list devicetypes -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          types = [t for t in data.get("devicetypes", []) if t.get("name", "").startswith("iPhone")]
+          exact = [t for t in types if t["name"] == "iPhone 16"]
+          chosen = exact or sorted(types, key=lambda t: t["name"], reverse=True)
+          if chosen:
+              print(chosen[0]["identifier"])
+          '
+          }
+
+          UDID="$(pick_existing_udid || true)"
+          if [ -z "$UDID" ]; then
+            RUNTIME="$(pick_ios_runtime || true)"
+            if [ -z "$RUNTIME" ]; then
+              echo "Nenhum runtime iOS de simulador; baixando a plataforma iOS..."
+              sudo xcodebuild -downloadPlatform iOS || xcodebuild -downloadPlatform iOS
+              echo "== Runtimes após o download =="
+              xcrun simctl list runtimes || true
+              RUNTIME="$(pick_ios_runtime || true)"
+              UDID="$(pick_existing_udid || true)"
+            fi
+            if [ -z "$UDID" ] && [ -n "$RUNTIME" ]; then
+              DEVICETYPE="$(pick_iphone_devicetype || true)"
+              if [ -n "$DEVICETYPE" ]; then
+                echo "Criando simulador iPhone ($DEVICETYPE, $RUNTIME)..."
+                UDID="$(xcrun simctl create "MeuC30-Test-iPhone" "$DEVICETYPE" "$RUNTIME")"
+              fi
+            fi
+          fi
+          if [ -z "$UDID" ]; then
+            echo "::error::Nenhum simulador iPhone disponível, nem após baixar a plataforma iOS."
+            xcrun simctl list || true
+            exit 1
+          fi
+          echo "Simulador escolhido: $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
       - name: Testes unitários (simulador)
         run: |
           set -o pipefail
           xcodebuild test \
             -project MeuC30.xcodeproj \
             -scheme MeuC30 \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee test.log
 
