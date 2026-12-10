@@ -1,5 +1,26 @@
 # Histórico de alterações
 
+## v0.4.0 — 2026-12-10 (versão final, build 14)
+- Hero flutuando: removido o brilho radial retangular da Home;
+  PNG transparente (verificado) direto sobre o fundo preto.
+- Adaptive liberado: diferencial confirmado neste aparelho
+  (oficial: cena 11 + 8364=00 01). Toque numa cena envia
+  SET 0365 (1 Adaptive / 0 demais) + SET 0325 + releituras
+  0364/0324, sem repetição; confirmação honesta pelas releituras.
+  Toggle Adaptive ANC em Controls funcional pelo mesmo caminho.
+- 12 presets oficiais de EQ do S22 (curva completa
+  frequência/Q/ganho) substituem os aproximados; ajuste manual
+  somado ao ganho do preset; Apply 0E02 sem readback honesto.
+- Gestos somente leitura (GET 03AA) exibidos em Controls em
+  inglês, sem códigos crus; escrita 03AB não implementada.
+- Diagnóstico: manufacturer data do advertisement no log de
+  scan, redigido (endereço omitido; formato desconhecido só
+  comprimento + hash). Nada novo na UI normal.
+- Parser: aceita FF03; listas com cabeçalho 00 (payload ímpar);
+  bateria status 01/02 ignorado e FF = desconhecido.
+- Detalhes e decisões em docs/V0.4.0_FINAL.md. Versão 0.4.0,
+  build 14.
+
 ## v0.3.2 — 2026-12-10 (Etapa 3 Nothing UI, final)
 - Hero na tela inicial: foto dos fones do Gabriel com fundo
   recortado (PNG transparente, flood fill das bordas + feather,

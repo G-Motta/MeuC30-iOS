@@ -30,7 +30,7 @@ class Parser:
                 if nxt > 0:
                     events.append(("unknown", bytes(self.buffer[:nxt]), "sem cabecalho")); del self.buffer[:nxt]; continue
                 events.append(("unknown", bytes(self.buffer), "sem cabecalho")); self.buffer.clear(); break
-            if len(self.buffer) >= 2 and self.buffer[1] != 0x04:
+            if len(self.buffer) >= 2 and self.buffer[1] not in (0x03, 0x04):
                 events += self._discard_invalid("segundo byte"); continue
             if len(self.buffer) >= 3 and self.buffer[2] != 0x00:
                 events += self._discard_invalid("terceiro byte"); continue
@@ -195,9 +195,20 @@ def firmware_text(payload):
     return payload.decode("ascii")
 def percent(payload):
     return payload[1] if len(payload) == 2 and payload[1] <= 100 else None
+def pair_list(payload):
+    # Lista com cabecalho 00 quando payload impar (cenas/gestos).
+    if len(payload) % 2:
+        if not payload or payload[0] != 0: return None
+        payload = payload[1:]
+    return payload or None
 def anc_scenes(payload):
-    if not payload or len(payload) % 2: return None
+    payload = pair_list(payload)
+    if not payload: return None
     return [(payload[i], payload[i+1] != 0) for i in range(0, len(payload), 2)]
+def custom_keys(payload):
+    payload = pair_list(payload)
+    if not payload: return None
+    return [(payload[i], payload[i+1]) for i in range(0, len(payload), 2)]
 def eq_label(hz):
     if hz < 1000: return str(hz)
     khz = hz / 1000
@@ -312,7 +323,8 @@ class BatteryMonitor:
         if uuid.upper() != expected_uuid.upper():
             return ("rejected", component, "caracteristica")
         if len(payload) != 2: return ("rejected", component, "payload")
-        if payload[0] != 0: return ("rejected", component, "status")
+        if payload[0] > 2: return ("rejected", component, "status")
+        if payload[1] == 0xFF: return ("rejected", component, "desconhecido")
         if payload[1] > 100: return ("rejected", component, "percentual")
         now = self.clock() if date is None else date
         updated = self.readings[component]["updated"]
@@ -345,10 +357,14 @@ def _():
     assert m.ingest(0x8306, bytes([0]))[0] == "rejected"
     assert m.ingest(0x8306, bytes([0, 50, 0]))[0] == "rejected"
     assert m.reading("left")["percent"] is None
-@test("bateria: rejeita status!=0, vendor e caracteristica errados")
+@test("bateria: status 01/02 ignorado, 03 e FF rejeitados, vendor/caracteristica errados")
 def _():
     m, _ = _battery_monitor()
-    assert m.ingest(0x8306, bytes([1, 90]))[0] == "rejected"
+    assert m.ingest(0x8306, bytes([1, 90])) == ("accepted", "left", 90)
+    assert m.ingest(0x8306, bytes([2, 80])) == ("accepted", "left", 80)
+    assert m.ingest(0x8306, bytes([3, 90]))[0] == "rejected"
+    assert m.ingest(0x8306, bytes([0, 0xFF]))[0] == "rejected"
+    assert m.reading("left")["percent"] == 80
     assert m.ingest(0x8306, bytes([0, 90]), vendor=0x001D)[0] == "rejected"
     assert m.ingest(0x8306, bytes([0, 90]), uuid="FF14")[0] == "rejected"
     assert m.ingest(0x8310, bytes([0, 1])) == ("notBattery",)
@@ -418,6 +434,63 @@ def _():
     assert scene_confirmed(payload, 0x14)
     assert not scene_confirmed(payload, 0x11)
     assert not scene_confirmed(bytes([0x14]), 0x14)
+
+
+# v0.4.0: presets oficiais S22 (curva completa), gestos, Adaptive,
+# parser FF03, listas com cabecalho 00 e advertisement redigido.
+EQ_PRESETS = {'Classic': [(20, 1.5, -10), (160, 1.4, -8), (300, 0.8, -5), (800, 1, -3), (1800, 1.5, 3.1), (2800, 1.5, 3), (5000, 1, -4), (8000, 1.2, 4), (16000, 0.5, 4)], 'Bass boost': [(50, 1, 2), (160, 1.4, -6), (300, 0.8, -4), (800, 1, -2), (1800, 1.5, 3.1), (2800, 1.5, 3), (5000, 1, -4), (8000, 1.2, 4), (16000, 0.5, 4)], 'Bass reduction': [(20, 0.9, -13), (160, 1.4, -11), (300, 0.8, -6), (800, 1, -4), (1800, 1.5, 3.1), (2800, 1.5, 3), (5000, 1, -4), (8000, 1.2, 4), (16000, 0.5, 4)], 'Treble enhancement': [(20, 1.5, -10), (160, 1.4, -8), (300, 0.8, -5), (800, 1, -3), (1800, 1.5, 3.1), (2800, 1.5, 4), (5000, 1, -1), (8000, 1.2, 6), (16000, 0.5, 5)], 'Electronic': [(50, 1, 1), (160, 1.4, -6.5), (300, 0.8, -4), (800, 1, -3), (1800, 1.5, 4), (2800, 1.5, 5), (5000, 1, -3), (8000, 1.2, 5), (16000, 0.5, 4)], 'Popular': [(20, 1, -12), (160, 1.4, -6), (300, 0.8, -3), (800, 1, -2), (1800, 1.5, 3), (2800, 1.5, 3), (5000, 1, -2), (8000, 1.2, 4), (16000, 0.5, 4)], 'Classical Music': [(50, 0.9, 3), (160, 1.4, -6), (300, 0.8, -3), (800, 1, -3), (1800, 1.5, 1), (2800, 1.5, 2), (5000, 1, -5), (8000, 1.2, 3), (16000, 0.5, 3)], 'Rock&roll': [(50, 1, 2), (160, 1.4, -5), (300, 0.8, -3), (800, 1, -4), (1800, 1.5, 3.5), (2800, 1.5, 3), (5000, 1, -1), (8000, 1.2, 5), (16000, 0.5, 6)], 'Folk': [(20, 1.5, -15), (160, 1.4, -6), (300, 0.8, -5), (800, 1, -2), (1800, 1.5, 3.5), (2800, 1.5, 5), (5000, 1, -4), (8000, 1.2, 1), (16000, 0.5, 2)], 'Book Whisper': [(20, 0.5, -18), (160, 1, -18), (300, 0.8, -2), (800, 1, 2), (1800, 1.5, 1), (2800, 1.5, 2), (5000, 1, 3), (8000, 1.2, 2), (16000, 0.8, -14)], 'HIFI': [(20, 2, -5), (160, 1.4, -8), (300, 0.8, -7), (800, 1, -1), (1800, 1.5, 4.5), (2800, 1.5, 4), (5000, 1, -3), (8000, 1.2, 4), (16000, 0.5, 5.5)], 'ACG': [(50, 0.9, 2), (160, 1.4, -4), (300, 0.8, -5), (800, 1, -5), (1800, 1.5, 4), (2800, 1.5, 5), (5000, 1, -2), (8000, 1.2, 4), (16000, 0.5, 3)]}
+def eq_preset_frame(preset_name, index, offset):
+    hz, q, gain = EQ_PRESETS[preset_name][index]
+    offset = max(-6.0, min(6.0, round(offset/0.5)*0.5))
+    payload = bytes([9, index+1]) + struct.pack(">hHhH", round(-4.5*60),
+        hz*3, round((gain+offset)*60), int(q*4096))
+    return frame(0x001D, 0x0E02, payload)
+
+def redacted_manufacturer(data):
+    h = 0x811C9DC5
+    for b in data:
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    if len(data) < 13 or data[2] != 0x53:
+        return f"manufacturer data: {len(data)} bytes, so comprimento + hash {h:08X}"
+    prefix = " ".join(f"{b:02X}" for b in data[:7])
+    return f"manufacturer data: {len(data)} bytes, prefixo {prefix}, endereco omitido, hash {h:08X}"
+
+@test("parser: aceita FF03 alem de FF04")
+def _():
+    e = Parser().append(bytes.fromhex("FF030002000A8307005A"))
+    assert e == [("packet", 0x000A, 0x8307, bytes([0, 0x5A]))]
+@test("lista: cabecalho 00 com payload impar (cenas/gestos)")
+def _():
+    assert anc_scenes(bytes.fromhex("001200130014001101")) == [(0x12,False),(0x13,False),(0x14,False),(0x11,True)]
+    assert anc_scenes(bytes.fromhex("120011")) is None
+    assert custom_keys(bytes.fromhex("0001020201")) == [(1,2),(2,1)]
+@test("gestos: pares S22 sem status byte")
+def _():
+    pairs = custom_keys(bytes.fromhex("01020201030704030504060807050806"))
+    assert len(pairs) == 8 and pairs[0] == (1,2) and pairs[-1] == (8,6)
+@test("eq: 12 presets oficiais, Bass boost move banda 1")
+def _():
+    assert list(EQ_PRESETS) == ["Classic","Bass boost","Bass reduction",
+        "Treble enhancement","Electronic","Popular","Classical Music",
+        "Rock&roll","Folk","Book Whisper","HIFI","ACG"]
+    assert all(len(v) == 9 for v in EQ_PRESETS.values())
+    assert eq_preset_frame("Bass boost", 0, 0).hex() == "ff04000a001d0e020901fef2009600781000"
+    assert eq_preset_frame("Bass boost", 0, 1).hex() == "ff04000a001d0e020901fef2009600b41000"
+    assert eq_preset_frame("Classic", 0, 0) == eq_frame(0, 0)
+@test("adaptive: frames 0365 e cena 11")
+def _():
+    assert frame(0x000A, 0x0365, bytes([1])).hex().upper() == "FF040001000A036501"
+    assert frame(0x000A, 0x0365, bytes([0])).hex().upper() == "FF040001000A036500"
+    assert frame(0x000A, 0x0325, bytes([0x11])).hex().upper() == "FF040001000A032511"
+@test("advertisement: redacao omite endereco")
+def _():
+    data = bytes([0x0E,0x00,0x53,0x16,0x46,0x46,0x1E,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x00]) + b"0.7.5"
+    text = redacted_manufacturer(data)
+    assert "endereco omitido" in text and "0E 00 53 16 46 46 1E" in text
+    for leaked in ("AA","BB","CC","DD","EE","FF"):
+        assert leaked not in text
+    assert "01 02 03" not in redacted_manufacturer(bytes([1,2,3]))
+
 
 failed=0
 for name,fn in tests:

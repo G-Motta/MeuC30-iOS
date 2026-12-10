@@ -9,10 +9,12 @@ import Foundation
 /// - Payload de 10 bytes: [contagem=9, índice 1-9,
 ///   master gain dB×60 s16 BE, frequência Hz×3 u16 BE,
 ///   ganho da banda dB×60 s16 BE, Q×4096 u16 BE truncado].
-/// - Master gain do S22: -4,5 dB. As bandas/frequências/Q/ganhos-base
-///   são os da curva Classic (EQModel.bands); o ajuste do usuário
-///   (-6...+6 dB) é SOMADO ao ganho-base de cada banda — curva em zero
-///   reproduz byte a byte os frames Classic da gravação oficial.
+/// - Master gain do S22: -4,5 dB. Desde a v0.4.0 a curva enviada é a
+///   do preset oficial selecionado (frequência/Q/ganho completos por
+///   banda, EQModel.presets); o ajuste manual do usuário
+///   (-6...+6 dB) é SOMADO ao ganho de cada banda do preset —
+///   Classic com ajustes em zero reproduz byte a byte os frames
+///   Classic da gravação oficial.
 /// - EQ é somente escrita: não há leitura de EQ conhecida para
 ///   confirmar. Por isso o estado final é "enviado — sem confirmação
 ///   de leitura", nunca "confirmado". Respostas espontâneas, se
@@ -34,27 +36,36 @@ enum EQApply {
         return [UInt8(v >> 8), UInt8(v & 0xFF)]
     }
 
-    /// Payload de uma banda: ganho enviado = base Classic + ajuste.
-    static func payload(band: EQBand, offsetDB: Double) -> [UInt8] {
+    /// Payload de uma banda da curva: ganho enviado = ganho do
+    /// preset + ajuste manual.
+    static func payload(curveBand: EQCurveBand, index: Int, offsetDB: Double) -> [UInt8] {
         let offset = EQModel.snapped(offsetDB)
-        var bytes: [UInt8] = [UInt8(EQModel.bands.count), UInt8(band.id + 1)]
+        var bytes: [UInt8] = [UInt8(EQModel.bands.count), UInt8(index + 1)]
         bytes += s16BE(Int((masterGainDB * 60).rounded()))
-        bytes += u16BE(band.hz * 3)
-        bytes += s16BE(Int(((band.baseGainDB + offset) * 60).rounded()))
+        bytes += u16BE(curveBand.hz * 3)
+        bytes += s16BE(Int(((curveBand.gainDB + offset) * 60).rounded()))
         // Q×4096 truncado, como nos frames da gravação (ex.: 0,8 -> 3276).
-        bytes += u16BE(Int(band.q * 4096))
+        bytes += u16BE(Int(curveBand.q * 4096))
         return bytes
     }
 
-    static func frame(band: EQBand, offsetDB: Double) -> Data {
+    static func frame(curveBand: EQCurveBand, index: Int, offsetDB: Double) -> Data {
         PeatsProtocol.frame(vendor: vendor, command: command,
-                            payload: payload(band: band, offsetDB: offsetDB))
+                            payload: payload(curveBand: curveBand, index: index,
+                                             offsetDB: offsetDB))
     }
 
-    /// Os 9 frames na ordem das bandas, a partir dos ajustes locais.
-    static func frames(offsets: [Double]) -> [Data] {
+    /// Os 9 frames da curva do preset + ajustes manuais.
+    static func frames(preset: EQPreset, offsets: [Double]) -> [Data] {
         let clamped = EQModel.clamped(offsets)
-        return EQModel.bands.map { frame(band: $0, offsetDB: clamped[$0.id]) }
+        return preset.bands.enumerated().map { index, curveBand in
+            frame(curveBand: curveBand, index: index, offsetDB: clamped[index])
+        }
+    }
+
+    /// Compatibilidade: ajustes sobre a curva Classic.
+    static func frames(offsets: [Double]) -> [Data] {
+        frames(preset: EQModel.preset(named: "Classic"), offsets: offsets)
     }
 }
 
@@ -63,8 +74,8 @@ enum EQApply {
 /// sem reenvio automático.
 enum EQSendState: Equatable {
     case idle
-    case sending(bandIndex: Int, offsets: [Double])
-    case sent(offsets: [Double])
+    case sending(bandIndex: Int, presetName: String, offsets: [Double])
+    case sent(presetName: String, offsets: [Double])
     case failed(bandLabel: String, reason: String)
 
     var isInProgress: Bool {
@@ -74,7 +85,13 @@ enum EQSendState: Equatable {
 
     /// Ajustes da última curva enviada por completo, se houver.
     var sentOffsets: [Double]? {
-        if case .sent(let offsets) = self { return offsets }
+        if case .sent(_, let offsets) = self { return offsets }
+        return nil
+    }
+
+    /// Preset cuja curva foi enviada por completo, se houver.
+    var sentPresetName: String? {
+        if case .sent(let presetName, _) = self { return presetName }
         return nil
     }
 
@@ -82,7 +99,7 @@ enum EQSendState: Equatable {
         switch self {
         case .idle:
             return nil
-        case .sending(let bandIndex, _):
+        case .sending(let bandIndex, _, _):
             return "Enviando EQ… banda \(bandIndex + 1) de \(EQModel.bands.count)"
         case .sent:
             return "EQ enviado — sem confirmação de leitura; confira pelo som/app oficial."

@@ -2,9 +2,10 @@ import Foundation
 
 /// Bandas do EQ do C30 S22: frequências, Q e ganhos-base da curva
 /// Classic conforme gravação do app oficial num S22 de mesmo firmware
-/// (pesquisa aberta registrada no projeto). O ajuste do usuário é
-/// somado ao ganho-base ao aplicar (ver EQApply.swift); o envio ainda
-/// não foi testado neste aparelho.
+/// (pesquisa aberta registrada no projeto). Os rótulos dos sliders
+/// seguem as frequências Classic; a curva enviada pode ser a de um
+/// preset oficial (frequência/Q/ganho próprios por banda, ver
+/// EQPreset abaixo) mais o ajuste manual do usuário.
 struct EQBand: Identifiable {
     let id: Int
     let hz: Int
@@ -18,6 +19,23 @@ struct EQBand: Identifiable {
         if khz == khz.rounded() { return "\(Int(khz))K" }
         return String(format: "%.1fK", khz)
     }
+}
+
+/// Uma banda de uma curva oficial: frequência, Q e ganho absolutos.
+/// Alguns presets movem frequência/Q (ex.: Bass boost começa em
+/// 50 Hz com Q 1,0 em vez de 20 Hz/Q 1,5), por isso a curva é
+/// completa, não um offset sobre a Classic.
+struct EQCurveBand: Equatable {
+    let hz: Int
+    let q: Double
+    let gainDB: Double
+}
+
+/// Preset oficial do S22 (curva completa de 9 bandas).
+struct EQPreset: Identifiable, Equatable {
+    let name: String
+    let bands: [EQCurveBand]
+    var id: String { name }
 }
 
 enum EQModel {
@@ -34,14 +52,33 @@ enum EQModel {
     ]
     static let offsetRange: ClosedRange<Double> = -6...6
 
-    /// Presets locais de ajuste (somados à base Classic ao aplicar);
-    /// não são os presets oficiais do app da SOUNDPEATS.
-    static let presets: [(name: String, offsets: [Double])] = [
-        ("Classic", [0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        ("Bass", [4, 3, 2, 0, 0, 0, 0, 0, 0]),
-        ("Voice", [-2, -1, 0, 2, 3, 2, 0, 0, -1]),
-        ("Treble", [0, 0, 0, 0, 0, 1, 2, 3, 2]),
+    /// As 12 curvas oficiais do S22 (fatos numéricos da gravação do
+    /// app oficial num C30 S22, via pesquisa aberta do protocolo;
+    /// implementação própria, nenhum código copiado). Substituem os
+    /// presets locais aproximados das versões anteriores.
+    /// Semântica dos sliders: o ajuste manual (-6...+6 dB, passo
+    /// 0,5) é somado ao ganho da curva do preset selecionado;
+    /// sliders em zero = preset oficial exato. Editar um slider
+    /// mantém a curva do preset como base (frequência/Q/ganho) e
+    /// só muda o ajuste somado.
+    static let presets: [EQPreset] = [
+        EQPreset(name: "Classic", bands: [EQCurveBand(hz: 20, q: 1.5, gainDB: -10.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -8.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -5.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -3.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.1), EQCurveBand(hz: 2800, q: 1.5, gainDB: 3.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -4.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 4.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 4.0)]),
+        EQPreset(name: "Bass boost", bands: [EQCurveBand(hz: 50, q: 1.0, gainDB: 2.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -6.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -4.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -2.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.1), EQCurveBand(hz: 2800, q: 1.5, gainDB: 3.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -4.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 4.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 4.0)]),
+        EQPreset(name: "Bass reduction", bands: [EQCurveBand(hz: 20, q: 0.9, gainDB: -13.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -11.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -6.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -4.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.1), EQCurveBand(hz: 2800, q: 1.5, gainDB: 3.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -4.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 4.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 4.0)]),
+        EQPreset(name: "Treble enhancement", bands: [EQCurveBand(hz: 20, q: 1.5, gainDB: -10.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -8.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -5.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -3.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.1), EQCurveBand(hz: 2800, q: 1.5, gainDB: 4.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -1.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 6.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 5.0)]),
+        EQPreset(name: "Electronic", bands: [EQCurveBand(hz: 50, q: 1.0, gainDB: 1.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -6.5), EQCurveBand(hz: 300, q: 0.8, gainDB: -4.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -3.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 4.0), EQCurveBand(hz: 2800, q: 1.5, gainDB: 5.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -3.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 5.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 4.0)]),
+        EQPreset(name: "Popular", bands: [EQCurveBand(hz: 20, q: 1.0, gainDB: -12.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -6.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -3.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -2.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.0), EQCurveBand(hz: 2800, q: 1.5, gainDB: 3.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -2.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 4.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 4.0)]),
+        EQPreset(name: "Classical Music", bands: [EQCurveBand(hz: 50, q: 0.9, gainDB: 3.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -6.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -3.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -3.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 1.0), EQCurveBand(hz: 2800, q: 1.5, gainDB: 2.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -5.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 3.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 3.0)]),
+        EQPreset(name: "Rock&roll", bands: [EQCurveBand(hz: 50, q: 1.0, gainDB: 2.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -5.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -3.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -4.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.5), EQCurveBand(hz: 2800, q: 1.5, gainDB: 3.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -1.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 5.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 6.0)]),
+        EQPreset(name: "Folk", bands: [EQCurveBand(hz: 20, q: 1.5, gainDB: -15.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -6.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -5.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -2.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 3.5), EQCurveBand(hz: 2800, q: 1.5, gainDB: 5.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -4.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 1.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 2.0)]),
+        EQPreset(name: "Book Whisper", bands: [EQCurveBand(hz: 20, q: 0.5, gainDB: -18.0), EQCurveBand(hz: 160, q: 1.0, gainDB: -18.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -2.0), EQCurveBand(hz: 800, q: 1.0, gainDB: 2.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 1.0), EQCurveBand(hz: 2800, q: 1.5, gainDB: 2.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: 3.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 2.0), EQCurveBand(hz: 16000, q: 0.8, gainDB: -14.0)]),
+        EQPreset(name: "HIFI", bands: [EQCurveBand(hz: 20, q: 2.0, gainDB: -5.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -8.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -7.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -1.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 4.5), EQCurveBand(hz: 2800, q: 1.5, gainDB: 4.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -3.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 4.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 5.5)]),
+        EQPreset(name: "ACG", bands: [EQCurveBand(hz: 50, q: 0.9, gainDB: 2.0), EQCurveBand(hz: 160, q: 1.4, gainDB: -4.0), EQCurveBand(hz: 300, q: 0.8, gainDB: -5.0), EQCurveBand(hz: 800, q: 1.0, gainDB: -5.0), EQCurveBand(hz: 1800, q: 1.5, gainDB: 4.0), EQCurveBand(hz: 2800, q: 1.5, gainDB: 5.0), EQCurveBand(hz: 5000, q: 1.0, gainDB: -2.0), EQCurveBand(hz: 8000, q: 1.2, gainDB: 4.0), EQCurveBand(hz: 16000, q: 0.5, gainDB: 3.0)]),
     ]
+
+    static func preset(named name: String) -> EQPreset {
+        presets.first { $0.name == name } ?? presets[0]
+    }
 
     /// Passo discreto do ajuste local: a bolinha encaixa de 0,5 em 0,5 dB.
     static let stepDB: Double = 0.5

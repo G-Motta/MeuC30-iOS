@@ -8,8 +8,9 @@ import Foundation
 /// Removidos a pedido do usuário: encontrar fones, modo filme,
 /// dois aparelhos (v0.3.2) e
 /// modo jogo (só leitura 030E segue no diagnóstico). ANC adaptativo
-/// (0364) somente leitura: SET não confirmado para este aparelho,
-/// não inferido. Gestos/custom keys não liberados.
+/// liberado na v0.4.0 (SET 0365 documentado + diferencial neste
+/// aparelho). Gestos/custom keys somente leitura (GET 03AA);
+/// escrita 03AB não implementada.
 struct CommandSpec: Identifiable {
     let id: String
     let name: String
@@ -42,12 +43,16 @@ enum CommandRegistry {
               capturedReply: "00 00 Normal, 00 01 ANC, 00 02 Transparência; SET 01/02 confirmado por releitura e som (2026-12-10)", status: .confirmed),
         .init(id: "anc-level", name: "ANC scene", getCommand: 0x0324, setCommand: 0x0325,
               payloadDescription: "SET 0325 com o código da cena em 1 byte (documentado); confirmação pela releitura 0324",
-              expectedReply: "8324 + pares (código bruto, ativo); nomes não inventados",
-              capturedReply: "12 00 13 00 14 00 11 01 (código 11 ativo)", status: .untested),
-        .init(id: "anc-env", name: "Adaptive ANC (read-only)", getCommand: 0x0364, setCommand: nil,
-              payloadDescription: "somente leitura: SET não confirmado para este aparelho, não inferido",
+              expectedReply: "8324 + pares (código, ativo); 12 Indoor, 13 Outdoor, 14 Traffic, 11 Adaptive",
+              capturedReply: "cenas 12/13/14 confirmadas por releitura; Adaptive oficial => 11 ativo (2026-12-10)", status: .untested),
+        .init(id: "anc-env", name: "Adaptive ANC", getCommand: 0x0364, setCommand: 0x0365,
+              payloadDescription: "SET 0365 documentado (0/1) na sequência da cena + releituras 0364/0324; diferencial oficial confirmado neste aparelho (2026-12-10), envio pelo Nothing X a testar",
               expectedReply: "8364 + [status, valor]",
-              capturedReply: "00 00 nas capturas", status: .blocked),
+              capturedReply: "00 00 desligado; 00 01 com Adaptive ligado no oficial", status: .untested),
+        .init(id: "custom-keys", name: "Gestures (read-only)", getCommand: 0x03AA, setCommand: nil,
+              payloadDescription: "somente leitura: pares (gesto, ação); escrita 03AB não implementada",
+              expectedReply: "83AA + pares (gesto, ação), no S22 sem byte de status",
+              capturedReply: "relatório S22 de mesmo firmware responde; neste aparelho a capturar", status: .untested),
         .init(id: "game", name: "Game mode (read-only)", getCommand: 0x030E, setCommand: nil,
               payloadDescription: "controle removido a pedido do usuário; só leitura no diagnóstico",
               expectedReply: "830E + [status, valor]",
@@ -61,7 +66,7 @@ enum CommandRegistry {
               expectedReply: "8319 + [status, valor]",
               capturedReply: "00 2D = 45", status: .untested),
         .init(id: "eq", name: "9-band equalizer", getCommand: nil, setCommand: 0x0E02,
-              payloadDescription: "vendor 001D, 1 frame/banda: [9, índice, master -4,5dB×60, Hz×3, (base+ajuste)×60, Q×4096] BE; validado neste aparelho (v0.2.6)",
+              payloadDescription: "vendor 001D, 1 frame/banda: [9, índice, master -4,5dB×60, Hz×3, (ganho do preset oficial+ajuste)×60, Q×4096] BE; 12 curvas oficiais S22 (v0.4.0); validado neste aparelho (v0.2.6)",
               expectedReply: "sem leitura de EQ conhecida; resposta espontânea é só registrada no log",
               capturedReply: "frames Classic da gravação oficial no S22; usuário ouviu o EQ funcionar", status: .confirmed),
     ]

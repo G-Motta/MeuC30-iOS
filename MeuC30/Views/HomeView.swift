@@ -210,30 +210,25 @@ struct StartView: View {
 }
 
 
-/// Hero da tela inicial (Etapa 3): foto dos fones do Gabriel com
-/// fundo recortado (PNG transparente), grande e em destaque quando
-/// conectado, menor/esmaecida quando desconectado. Brilho radial
-/// cinza sutil atrás: o fone é preto sobre fundo preto.
+/// Hero da tela inicial: foto dos fones do Gabriel em PNG
+/// transparente (verificado: alpha 0 nos cantos), flutuando direto
+/// sobre o fundo preto — sem painel nem brilho radial (v0.4.0; o
+/// retângulo fosco era o gradiente, não a imagem). Grande em
+/// destaque quando conectado, menor/esmaecida desconectado.
 struct EarbudsHero: View {
     let isReady: Bool
 
     var body: some View {
-        ZStack {
-            RadialGradient(
-                colors: [NColor.white.opacity(isReady ? 0.16 : 0.07),
-                         Color.clear],
-                center: .center, startRadius: 10, endRadius: 200)
-            Image("EarbudsHero")
-                .resizable()
-                .scaledToFit()
-                .frame(maxHeight: isReady ? 300 : 190)
-                .opacity(isReady ? 1 : 0.45)
-                .saturation(isReady ? 1 : 0.4)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: isReady ? 320 : 210)
-        .animation(.easeInOut(duration: 0.35), value: isReady)
-        .accessibilityHidden(true)
+        Image("EarbudsHero")
+            .resizable()
+            .scaledToFit()
+            .frame(maxHeight: isReady ? 300 : 190)
+            .opacity(isReady ? 1 : 0.45)
+            .saturation(isReady ? 1 : 0.4)
+            .frame(maxWidth: .infinity)
+            .frame(height: isReady ? 320 : 210)
+            .animation(.easeInOut(duration: 0.35), value: isReady)
+            .accessibilityHidden(true)
     }
 }
 
@@ -347,11 +342,9 @@ struct ANCView: View {
         }
     }
 
-    /// Cenas com nome. Mapeamento sustentado pelo print do app
-    /// oficial (Interno/Externo/Trânsito/Adaptativo, Trânsito
-    /// selecionado) com a cena ativa correspondente no Meu C30;
-    /// a confirmar por diferencial — ver docs/ETAPA2_NOTHING_UI.md.
-    /// Adaptativo não envia: o envio dessa cena nunca foi testado.
+    /// Cenas com nome (12 Indoor, 13 Outdoor, 14 Traffic,
+    /// 11 Adaptive). Adaptive liberado na v0.4.0 após diferencial
+    /// confirmado neste aparelho (2026-12-10).
     private struct SceneOption: Identifiable {
         let code: UInt8
         let name: String
@@ -363,7 +356,7 @@ struct ANCView: View {
         SceneOption(code: 0x12, name: "Indoor", sendable: true),
         SceneOption(code: 0x13, name: "Outdoor", sendable: true),
         SceneOption(code: 0x14, name: "Traffic", sendable: true),
-        SceneOption(code: 0x11, name: "Adaptive", sendable: false),
+        SceneOption(code: 0x11, name: "Adaptive", sendable: true),
     ]
 
     private var observedScenes: [ReadOnlyState.ANCScene] {
@@ -455,27 +448,30 @@ struct EqualizerView: View {
 
     /// Curva atual é a última enviada por completo?
     private var currentCurveWasSent: Bool {
-        ble.eqSendState.sentOffsets == EQModel.clamped(appState.eqOffsets)
+        ble.eqSendState.sentPresetName == appState.eqPresetName
+            && ble.eqSendState.sentOffsets == EQModel.clamped(appState.eqOffsets)
     }
 
+    /// 12 presets oficiais em linhas de 3 chips.
     private var presetSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
             NSectionLabel(text: "Preset")
-            HStack(spacing: NSpace.sm) {
-                ForEach(EQModel.presets, id: \.name) { preset in
-                    NChip(title: preset.name,
-                          isSelected: isPresetSelected(preset.name),
-                          expanded: true) {
-                        appState.applyPresetLocally(name: preset.name,
-                                                    offsets: preset.offsets)
-                    }
-                }
+            ForEach(0..<4, id: \.self) { row in
+                presetRow(row)
             }
         }
     }
 
-    private func isPresetSelected(_ name: String) -> Bool {
-        appState.eqPresetName == name
+    private func presetRow(_ row: Int) -> some View {
+        HStack(spacing: NSpace.sm) {
+            ForEach(Array(EQModel.presets[row * 3..<(row * 3 + 3)])) { preset in
+                NChip(title: preset.name,
+                      isSelected: appState.isPresetSelected(preset.name),
+                      expanded: true) {
+                    appState.applyPresetLocally(name: preset.name)
+                }
+            }
+        }
     }
 
     private var bandSection: some View {
@@ -526,7 +522,7 @@ struct EqualizerView: View {
         HStack(spacing: NSpace.sm) {
             NButton(title: "Restore") { appState.resetEQLocally() }
             NButton(title: "Apply", filled: true) {
-                ble.applyEQ(offsets: appState.eqOffsets)
+                ble.applyEQ(presetName: appState.eqPresetName, offsets: appState.eqOffsets)
             }
             .disabled(!ble.canApplyEQ)
         }
@@ -662,6 +658,7 @@ struct ControlsView: View {
                     touchSection
                     promptVolumeSection
                     adaptiveSection
+                    gesturesSection
                     statusLine
                     diagnosticsLink
                 }
@@ -743,7 +740,7 @@ struct ControlsView: View {
         }
     }
 
-    /// ANC adaptativo: somente estado (envio nunca validado).
+    /// ANC adaptativo liberado na v0.4.0 (diferencial confirmado).
     private var adaptiveSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
             NSectionLabel(text: "Adaptive ANC")
@@ -752,12 +749,37 @@ struct ControlsView: View {
                     .font(NFont.body(16))
                     .foregroundStyle(NColor.windowGrey)
                 Spacer()
-                Toggle("", isOn: .constant(observedBool(0x8364) ?? false))
+                Toggle("", isOn: Binding(
+                    get: { observedBool(0x8364) ?? false },
+                    set: { ble.setAdaptiveEnabled(on: $0) }))
                     .labelsHidden()
                     .tint(NColor.white)
-                    .disabled(true)
+                    .disabled(!ble.canSendControl || observedBool(0x8364) == nil)
+            }
+            stateLine(ble.ancSceneSendState)
+        }
+    }
+
+    /// Gestos atuais (somente leitura, v0.4.0): mapeamento lido do
+    /// fone, sem códigos crus. Sem leitura, "Unavailable".
+    private var gesturesSection: some View {
+        VStack(alignment: .leading, spacing: NSpace.md) {
+            NSectionLabel(text: "Gestures")
+            if let gestures = observedGestures {
+                ForEach(gestures) { gesture in
+                    GestureRow(gesture: gesture)
+                }
+            } else {
+                Text("UNAVAILABLE")
+                    .font(NFont.label(10)).tracking(1.5)
+                    .foregroundStyle(NColor.windowGrey)
             }
         }
+    }
+
+    private var observedGestures: [ReadOnlyState.GestureMapping]? {
+        guard let observed = ble.observed[0x83AA] else { return nil }
+        return ReadOnlyState.customKeys(payload: observed.payload)
     }
 
     private var adaptiveStateText: String {
@@ -790,5 +812,21 @@ struct ControlsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+struct GestureRow: View {
+    let gesture: ReadOnlyState.GestureMapping
+
+    var body: some View {
+        HStack(alignment: .center) {
+            Text(gesture.gestureLabel)
+                .font(NFont.body(16))
+            Spacer()
+            Text(gesture.actionLabel)
+                .font(NFont.body(16))
+                .foregroundStyle(NColor.windowGrey)
+        }
     }
 }

@@ -54,12 +54,74 @@ enum ReadOnlyState {
         var codeHex: String { String(format: "%02X", code) }
     }
 
+    /// Listas de pares (cenas 8324, gestos 83AA): algumas variantes
+    /// prefixam um byte de cabeçalho/status 00, deixando o payload
+    /// ímpar; nesse caso o 00 inicial é descartado. Payload ímpar
+    /// sem esse cabeçalho não é interpretado.
+    static func pairListBytes(payload: [UInt8]) -> [UInt8]? {
+        if payload.count % 2 == 1 {
+            guard payload.first == 0x00 else { return nil }
+            return Array(payload.dropFirst())
+        }
+        return payload
+    }
+
     /// 8324: pares (código, ativo). Captura: 12 00 13 00 14 00 11 01 —
-    /// códigos 12/13/14 inativos e 11 ativo. Payload ímpar não interpreta.
+    /// códigos 12/13/14 inativos e 11 ativo.
     static func ancScenes(payload: [UInt8]) -> [ANCScene]? {
-        guard !payload.isEmpty, payload.count % 2 == 0 else { return nil }
-        return stride(from: 0, to: payload.count, by: 2).map {
-            ANCScene(code: payload[$0], isActive: payload[$0 + 1] != 0)
+        guard let bytes = pairListBytes(payload: payload), !bytes.isEmpty else { return nil }
+        return stride(from: 0, to: bytes.count, by: 2).map {
+            ANCScene(code: bytes[$0], isActive: bytes[$0 + 1] != 0)
+        }
+    }
+
+    /// Um gesto da resposta 83AA: código do gesto + código da ação.
+    /// Rótulos conforme a tabela documentada do protocolo; código
+    /// fora da tabela vira rótulo genérico honesto, sem código cru
+    /// na UI normal.
+    struct GestureMapping: Equatable, Identifiable {
+        let gesture: UInt8
+        let action: UInt8
+        var id: UInt8 { gesture }
+
+        var gestureLabel: String {
+            switch gesture {
+            case 1: return "Tap Left"
+            case 2: return "Tap Right"
+            case 3: return "Double tap Left"
+            case 4: return "Double tap Right"
+            case 5: return "Triple tap Left"
+            case 6: return "Triple tap Right"
+            case 7: return "Hold Left"
+            case 8: return "Hold Right"
+            default: return "Unknown gesture"
+            }
+        }
+
+        var actionLabel: String {
+            switch action {
+            case 0: return "None"
+            case 1: return "Volume up"
+            case 2: return "Volume down"
+            case 3: return "Play/Pause"
+            case 4: return "Game mode"
+            case 5: return "Previous track"
+            case 6: return "Next track"
+            case 7: return "ANC cycle"
+            case 8: return "Voice assistant"
+            default: return "Unknown action"
+            }
+        }
+    }
+
+    /// 83AA: pares (gesto, ação). No S22 responde sem byte de status
+    /// (relatório de mesmo firmware); variante com cabeçalho 00 e
+    /// payload ímpar também é aceita. Somente leitura: a escrita
+    /// 03AB não é implementada.
+    static func customKeys(payload: [UInt8]) -> [GestureMapping]? {
+        guard let bytes = pairListBytes(payload: payload), !bytes.isEmpty else { return nil }
+        return stride(from: 0, to: bytes.count, by: 2).map {
+            GestureMapping(gesture: bytes[$0], action: bytes[$0 + 1])
         }
     }
 }

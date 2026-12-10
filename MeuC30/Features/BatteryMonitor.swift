@@ -178,9 +178,11 @@ struct BatteryMonitor {
     }
 
     /// Aceitação estrita: vendor 000A, característica 1102, comando
-    /// 8306/8307/8323, payload de 2 bytes [status, percentual],
-    /// status == 00 (semântica de outro status não é conhecida —
-    /// não interpretar), valor 0–100, sessão atual. Qualquer
+    /// 8306/8307/8323, payload de 2 bytes [status, percentual].
+    /// Status 00/01/02 é ignorado (o app oficial ignora o byte de
+    /// status; 01/02 aparecem em variantes da família); outro
+    /// status não é interpretado. Valor FF = desconhecido, nunca
+    /// percentual; valor válido é 0–100, sessão atual. Qualquer
     /// rejeição preserva a leitura boa anterior; quem chama registra
     /// o bruto no log. Pacote mais velho que a última leitura
     /// (fora de ordem) também é rejeitado.
@@ -208,8 +210,11 @@ struct BatteryMonitor {
         guard payload.count == 2 else {
             return reject("payload de \(payload.count) bytes (esperado 2)")
         }
-        guard payload[0] == 0x00 else {
+        guard payload[0] <= 0x02 else {
             return reject("status \(String(format: "%02X", payload[0])) não interpretado")
+        }
+        if payload[1] == 0xFF {
+            return reject("valor FF = bateria desconhecida, não é percentual")
         }
         guard payload[1] <= 100 else {
             return reject("percentual \(payload[1]) fora de 0–100")

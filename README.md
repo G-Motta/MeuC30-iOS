@@ -1,4 +1,4 @@
-# Nothing X (Meu C30) v0.3.2 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
+# Nothing X (Meu C30) v0.4.0 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
 App nativo com UI em inglês (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
@@ -11,8 +11,11 @@ confirmação por releitura — **desativar toque, volume dos
 avisos e cenas ANC**. Encontrar fones, modo filme, modo jogo e
 dois aparelhos foram removidos a pedido do usuário. O
 diagnóstico (leituras manuais e log TX/RX) fica escondido em
-Controls. Tela inicial com foto dos fones em destaque quando
-conectado (Etapa 3 Nothing UI, v0.3.2).
+Controls. Tela inicial com foto dos fones flutuando sobre o fundo
+preto quando conectado. Versão final v0.4.0: Adaptive liberado,
+12 presets oficiais de EQ, gestos somente leitura, advertisement
+redigido no diagnóstico e parser robusto — detalhes e decisões
+em `docs/V0.4.0_FINAL.md`.
 
 ## Confirmado / hipótese / bloqueado
 
@@ -44,9 +47,12 @@ conectado (Etapa 3 Nothing UI, v0.3.2).
 - **Liberado para teste (v0.2.8):** toque, dois aparelhos, volume
   dos avisos e cenas ANC — SET documentado, confirmação só pela
   releitura; ainda não testados neste aparelho.
-- **Bloqueado:** ANC adaptativo (somente leitura), gestos,
-  escrita/notify em FF12/FF14/FF15, atualização de firmware e
-  reset de fábrica.
+- **Adaptive (v0.4.0):** diferencial confirmado neste aparelho
+  (oficial: cena 11 ativa + 8364=00 01); envio SET 0365 + cena
+  0325 com confirmação por releitura, ainda a testar no aparelho.
+- **Gestos (v0.4.0):** somente leitura (GET 03AA) em Controls.
+- **Bloqueado:** escrita de gestos (03AB), escrita/notify em
+  FF12/FF14/FF15, atualização de firmware e reset de fábrica.
 
 Detalhes em `docs/AUDITORIA.md` e no registro de comandos
 `MeuC30/Protocol/CommandRegistry.swift`.

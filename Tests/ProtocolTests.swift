@@ -304,14 +304,17 @@ final class SafetyTests: XCTestCase {
             switch spec.id {
             case "anc-mode", "eq":
                 XCTAssertEqual(spec.status, .confirmed, spec.id)
-            case "touch", "prompt-volume", "anc-level":
+            case "touch", "prompt-volume", "anc-level", "anc-env":
                 XCTAssertEqual(spec.status, .untested, spec.id)
             default:
                 XCTFail("SET inesperado no registro: \(spec.id)")
             }
         }
         XCTAssertNil(CommandRegistry.all.first { $0.id == "game" }?.setCommand)
-        XCTAssertNil(CommandRegistry.all.first { $0.id == "anc-env" }?.setCommand)
+        // v0.4.0: Adaptive liberado (SET 0365); gestos só leitura.
+        XCTAssertEqual(CommandRegistry.all.first { $0.id == "anc-env" }?.setCommand, 0x0365)
+        XCTAssertEqual(CommandRegistry.all.first { $0.id == "custom-keys" }?.getCommand, 0x03AA)
+        XCTAssertNil(CommandRegistry.all.first { $0.id == "custom-keys" }?.setCommand)
     }
 
     func testEQClamp() {
@@ -489,14 +492,15 @@ final class EQApplyTests: XCTestCase {
 
     func testSendStateLabelsNeverClaimConfirmation() {
         XCTAssertFalse(EQSendState.idle.isInProgress)
-        XCTAssertTrue(EQSendState.sending(bandIndex: 0, offsets: []).isInProgress)
-        XCTAssertFalse(EQSendState.sent(offsets: []).isInProgress)
+        XCTAssertTrue(EQSendState.sending(bandIndex: 0, presetName: "Classic", offsets: []).isInProgress)
+        XCTAssertFalse(EQSendState.sent(presetName: "Classic", offsets: []).isInProgress)
         XCTAssertNil(EQSendState.idle.label)
-        XCTAssertTrue(EQSendState.sent(offsets: []).label?
+        XCTAssertTrue(EQSendState.sent(presetName: "Classic", offsets: []).label?
             .contains("sem confirmação de leitura") == true)
         XCTAssertTrue(EQSendState.failed(bandLabel: "16K", reason: "x").label?
             .contains("banda 16K") == true)
-        XCTAssertEqual(EQSendState.sent(offsets: [1, 2]).sentOffsets, [1, 2])
+        XCTAssertEqual(EQSendState.sent(presetName: "HIFI", offsets: [1, 2]).sentOffsets, [1, 2])
+        XCTAssertEqual(EQSendState.sent(presetName: "HIFI", offsets: [1, 2]).sentPresetName, "HIFI")
         XCTAssertNil(EQSendState.idle.sentOffsets)
     }
 
@@ -577,11 +581,20 @@ final class BatteryMonitorTests: XCTestCase {
 
     func testRejectsNonZeroStatusVendorAndCharacteristic() {
         var monitor = makeMonitor()
-        // O pacote antigo ...83 07 00 5A tem status 00 e valor 90:
-        // status diferente de 00 não é interpretado de jeito nenhum.
-        guard case .rejected = ingest(&monitor, payload: [0x01, 90]) else {
-            return XCTFail("status != 00 deveria ser rejeitado")
+        // v0.4.0: status 01/02 é ignorado (como no app oficial);
+        // status fora de 00/01/02 não é interpretado.
+        XCTAssertEqual(ingest(&monitor, payload: [0x01, 90]),
+                       .accepted(component: .left, percent: 90))
+        XCTAssertEqual(ingest(&monitor, payload: [0x02, 80]),
+                       .accepted(component: .left, percent: 80))
+        guard case .rejected = ingest(&monitor, payload: [0x03, 90]) else {
+            return XCTFail("status 03 deveria ser rejeitado")
         }
+        // FF é desconhecido, nunca percentual; preserva leitura boa.
+        guard case .rejected = ingest(&monitor, payload: [0x00, 0xFF]) else {
+            return XCTFail("FF deveria ser rejeitado como desconhecido")
+        }
+        XCTAssertEqual(monitor.reading(for: .left).percent, 80)
         guard case .rejected = ingest(&monitor, vendor: 0x001D, payload: [0x00, 90]) else {
             return XCTFail("vendor errado deveria ser rejeitado")
         }
@@ -720,5 +733,105 @@ final class ControlsTests: XCTestCase {
         XCTAssertFalse(ControlSendState.confirmed("x").isInProgress)
         XCTAssertTrue(ControlSendState.failed("x", "timeout").label?
             .contains("Nada foi reenviado") == true)
+    }
+}
+
+
+/// v0.4.0: parser FF03, listas com cabeçalho 00, gestos somente
+/// leitura, presets oficiais, Adaptive e advertisement redigido.
+final class V040Tests: XCTestCase {
+    func testParserAcceptsFF03() {
+        var parser = PacketParser()
+        let events = parser.append(
+            [0xFF, 0x03, 0x00, 0x02, 0x00, 0x0A, 0x83, 0x07, 0x00, 0x5A],
+            characteristicUUID: "1102")
+        XCTAssertEqual(events.count, 1)
+        guard case .packet(let packet) = events[0] else { return XCTFail("esperava pacote FF03") }
+        XCTAssertEqual(packet.command, 0x8307)
+        XCTAssertEqual(packet.payload, [0x00, 0x5A])
+    }
+
+    func testSceneListWithOddHeaderByte() {
+        let scenes = ReadOnlyState.ancScenes(
+            payload: [0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x11, 0x01])
+        XCTAssertEqual(scenes?.map(\.codeHex), ["12", "13", "14", "11"])
+        XCTAssertEqual(scenes?.map(\.isActive), [false, false, false, true])
+        // Ímpar sem cabeçalho 00 continua não interpretado.
+        XCTAssertNil(ReadOnlyState.ancScenes(payload: [0x12, 0x00, 0x11]))
+    }
+
+    func testGestureMappingS22PairsAndLabels() {
+        // Pares do relatório S22 de mesmo firmware (sem status byte).
+        let payload: [UInt8] = [0x01, 0x02, 0x02, 0x01, 0x03, 0x07, 0x04, 0x03,
+                                0x05, 0x04, 0x06, 0x08, 0x07, 0x05, 0x08, 0x06]
+        let gestures = ReadOnlyState.customKeys(payload: payload)
+        XCTAssertEqual(gestures?.count, 8)
+        XCTAssertEqual(gestures?.first?.gestureLabel, "Tap Left")
+        XCTAssertEqual(gestures?.first?.actionLabel, "Volume down")
+        XCTAssertEqual(gestures?[2].gestureLabel, "Double tap Left")
+        XCTAssertEqual(gestures?[2].actionLabel, "ANC cycle")
+        XCTAssertEqual(gestures?.last?.gestureLabel, "Hold Right")
+        XCTAssertEqual(gestures?.last?.actionLabel, "Next track")
+        // Variante com cabeçalho 00 (payload ímpar) também lê.
+        XCTAssertEqual(ReadOnlyState.customKeys(payload: [0x00] + payload)?.count, 8)
+        // Ação/gesto fora da tabela: genérico honesto, sem código cru.
+        let unknown = ReadOnlyState.customKeys(payload: [0x09, 0x7F])
+        XCTAssertEqual(unknown?.first?.gestureLabel, "Unknown gesture")
+        XCTAssertEqual(unknown?.first?.actionLabel, "Unknown action")
+        XCTAssertNil(ReadOnlyState.customKeys(payload: []))
+    }
+
+    func testOfficialPresetsTwelveCurves() {
+        XCTAssertEqual(EQModel.presets.count, 12)
+        XCTAssertEqual(EQModel.presets.map(\.name),
+                       ["Classic", "Bass boost", "Bass reduction",
+                        "Treble enhancement", "Electronic", "Popular",
+                        "Classical Music", "Rock&roll", "Folk",
+                        "Book Whisper", "HIFI", "ACG"])
+        for preset in EQModel.presets {
+            XCTAssertEqual(preset.bands.count, 9, preset.name)
+        }
+        // Bass boost move a primeira banda: 50 Hz, Q 1,0, ganho +2.
+        let bass = EQModel.preset(named: "Bass boost")
+        XCTAssertEqual(bass.bands[0].hz, 50)
+        XCTAssertEqual(bass.bands[0].q, 1.0)
+        XCTAssertEqual(bass.bands[0].gainDB, 2.0)
+        let frames = EQApply.frames(preset: bass,
+                                    offsets: Array(repeating: 0, count: 9))
+        XCTAssertEqual(PeatsProtocol.hex(frames[0]),
+                       "FF 04 00 0A 00 1D 0E 02 09 01 FE F2 00 96 00 78 10 00")
+        // Ajuste manual soma ao ganho do preset: +2 +1 = +3 dB.
+        var offsets = Array(repeating: 0.0, count: 9)
+        offsets[0] = 1
+        XCTAssertEqual(PeatsProtocol.hex(EQApply.frames(preset: bass, offsets: offsets)[0]),
+                       "FF 04 00 0A 00 1D 0E 02 09 01 FE F2 00 96 00 B4 10 00")
+    }
+
+    func testAdaptiveFrames() {
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.adaptiveFrame(on: true)),
+                       "FF 04 00 01 00 0A 03 65 01")
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.adaptiveFrame(on: false)),
+                       "FF 04 00 01 00 0A 03 65 00")
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.ancSceneFrame(
+            code: ScalarControl.adaptiveSceneCode)),
+                       "FF 04 00 01 00 0A 03 25 11")
+    }
+
+    func testAdvertisementRedactionOmitsAddress() {
+        // Estrutura documentada: company, 'S'+código, 3 bytes de
+        // bateria candidatos, endereço (6), 00, versão ASCII.
+        let bytes: [UInt8] = [0x0E, 0x00, 0x53, 0x16, 0x46, 0x46, 0x1E,
+                              0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+                              0x00] + Array("0.7.5".utf8)
+        let text = AdvertisementLog.redactedManufacturerDescription(bytes)
+        XCTAssertTrue(text.contains("endereço omitido"))
+        XCTAssertTrue(text.contains("0E 00 53 16 46 46 1E"))
+        for leaked in ["AA", "BB", "CC", "DD", "EE", "FF"] {
+            XCTAssertFalse(text.contains(leaked), "byte de endereço vazou: \(leaked)")
+        }
+        // Formato não reconhecido: só comprimento + hash, sem bytes.
+        let unknown = AdvertisementLog.redactedManufacturerDescription([0x01, 0x02, 0x03])
+        XCTAssertTrue(unknown.contains("3 bytes"))
+        XCTAssertFalse(unknown.contains("01 02 03"))
     }
 }

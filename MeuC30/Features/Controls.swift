@@ -11,10 +11,15 @@ import Foundation
 /// - Volume dos avisos: GET 0319 / SET 0320, faixa 0–100
 ///   (leitura 45 capturada neste aparelho).
 /// - Cenas ANC: GET 0324 (pares código/ativo) / SET 0325 com o
-///   código da cena em 1 byte; nomes de cena não são inventados.
-/// ANC adaptativo (0364) segue somente leitura: o SET não está
-/// confirmado para este aparelho e não é inferido. Gestos/custom
-/// keys não são liberados nesta versão.
+///   código da cena em 1 byte (12 Indoor, 13 Outdoor, 14 Traffic,
+///   11 Adaptive no S22).
+/// - ANC adaptativo: GET 0364 / SET 0365 documentado, 0 desligado,
+///   1 ligado. Diferencial confirmado neste aparelho (2026-12-10):
+///   ligar Adaptive no app oficial => cena 11 ativa + 8364=00 01.
+///   Sequência ao tocar numa cena (v0.4.0): SET 0365 com 1 para
+///   Adaptive / 0 para Indoor/Outdoor/Traffic, depois SET 0325 da
+///   cena, depois releitura 0364 e 0324. Gestos/custom keys são
+///   somente leitura (GET 03AA); escrita 03AB não implementada.
 enum ScalarControl {
     static func setFrame(command: UInt16, value: UInt8) -> Data {
         PeatsProtocol.frame(command: command, payload: [value])
@@ -36,6 +41,13 @@ enum ScalarControl {
 
     static func ancSceneFrame(code: UInt8) -> Data {
         setFrame(command: 0x0325, value: code)
+    }
+
+    /// Código da cena Adaptive no S22.
+    static let adaptiveSceneCode: UInt8 = 0x11
+
+    static func adaptiveFrame(on: Bool) -> Data {
+        setFrame(command: 0x0365, value: on ? 1 : 0)
     }
 
     /// Releitura escalar [status, valor] confirma só se o valor é o alvo.

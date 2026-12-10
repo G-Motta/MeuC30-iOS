@@ -39,6 +39,9 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var bluetoothState: CBManagerState = .unknown
     @Published var connectionState: ConnectionState = .idle
     @Published var devices: [DiscoveredDevice] = []
+    /// Aparelhos cujo advertisement já foi registrado nesta varredura
+    /// (só deduplicação em memória; identificador não é exibido).
+    private var loggedAdvertisementIDs: Set<UUID> = []
     @Published var notifyEnabled = false
     @Published var servicesInfo: [DiscoveredServiceInfo] = []
     @Published var observed: [UInt16: ObservedValue] = [:]
@@ -155,6 +158,7 @@ final class BLEManager: NSObject, ObservableObject {
             return
         }
         devices.removeAll()
+        loggedAdvertisementIDs.removeAll()
         connectionState = .scanning
         logger.log("INFO", "Varredura iniciada")
         central.scanForPeripherals(withServices: nil,
@@ -316,19 +320,20 @@ final class BLEManager: NSObject, ObservableObject {
     // final é "enviado — sem confirmação de leitura". Se uma escrita
     // falhar, o restante é cancelado e a banda é reportada.
 
-    func applyEQ(offsets: [Double]) {
+    func applyEQ(presetName: String, offsets: [Double]) {
         guard canApplyEQ else {
             logger.log("INFO", "Aplicar EQ recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
             return
         }
         let clamped = EQModel.clamped(offsets)
-        eqSendState = .sending(bandIndex: 0, offsets: clamped)
-        for (index, frame) in EQApply.frames(offsets: clamped).enumerated() {
+        let preset = EQModel.preset(named: presetName)
+        eqSendState = .sending(bandIndex: 0, presetName: preset.name, offsets: clamped)
+        for (index, frame) in EQApply.frames(preset: preset, offsets: clamped).enumerated() {
             queue.enqueue(DiagnosticQueue.Item(
                 id: UUID(), specID: "eq-band-\(index + 1)", getCommand: EQApply.command,
                 data: frame, expectsReply: false))
         }
-        logger.log("FILA", "Aplicar EQ: 9 frames 0E02 (vendor 001D) colocados na fila; ajustes \(clamped.map { EQModel.formattedDB($0) }.joined(separator: ", "))")
+        logger.log("FILA", "Aplicar EQ: preset \(preset.name), 9 frames 0E02 (vendor 001D) colocados na fila; ajustes \(clamped.map { EQModel.formattedDB($0) }.joined(separator: ", "))")
         drainQueue()
     }
 
@@ -341,7 +346,7 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     private func failEQSend(reason: String) {
-        guard case .sending(let bandIndex, _) = eqSendState else { return }
+        guard case .sending(let bandIndex, _, _) = eqSendState else { return }
         let label = EQModel.bands[bandIndex].label
         eqSendState = .failed(bandLabel: label, reason: reason)
         logger.log("ERRO", "EQ não enviado por completo: falhou na banda \(label) (\(reason)). Restante cancelado, sem reenvio automático.")
@@ -396,18 +401,85 @@ final class BLEManager: NSObject, ObservableObject {
                        logLine: "SET volume dos avisos \(clamped) (0320) + releitura 0319 colocados na fila")
     }
 
+    /// Cena ANC (v0.4.0, Adaptive liberado): sequência documentada
+    /// num toque só, sem repetição automática — SET 0365 (1 para
+    /// Adaptive, 0 para Indoor/Outdoor/Traffic), SET 0325 da cena,
+    /// releitura 0364 e releitura 0324. Confirmação: Adaptive se
+    /// 8364=1 e/ou cena 11 ativa; demais cenas só se 8364=0 E a
+    /// cena alvo ativa. Diferencial do Adaptive confirmado neste
+    /// aparelho em 2026-12-10 (oficial: cena 11 + 8364=00 01).
     func setANCScene(code: UInt8) {
         guard canSendControl else {
             logger.log("INFO", "Envio de cena ANC recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
             return
         }
-        let label = String(format: "cena ANC %02X", code)
+        let adaptive = code == ScalarControl.adaptiveSceneCode
+        let label = adaptive ? "Adaptive" : String(format: "cena ANC %02X", code)
         ancSceneSendState = .sending(label)
-        pendingControlTargets["anc-scene-confirm"] = code
-        enqueueControl(setSpecID: "anc-scene-set",
-                       frame: ScalarControl.ancSceneFrame(code: code),
-                       confirmSpecID: "anc-scene-confirm", confirmGet: 0x0324,
-                       logLine: "SET cena ANC \(String(format: "%02X", code)) (0325) + releitura 0324 colocados na fila")
+        pendingSceneCode = code
+        pendingSceneEnvOn = adaptive
+        pendingEnvResult = nil
+        pendingSceneResult = nil
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-env-set", getCommand: 0x0364,
+            data: ScalarControl.adaptiveFrame(on: adaptive), expectsReply: false))
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-scene-set", getCommand: 0x0324,
+            data: ScalarControl.ancSceneFrame(code: code), expectsReply: false))
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-env-confirm", getCommand: 0x0364,
+            data: PeatsProtocol.frame(command: 0x0364)))
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: "anc-scene-confirm", getCommand: 0x0324,
+            data: PeatsProtocol.frame(command: 0x0324)))
+        logger.log("FILA", "SET adaptativo \(adaptive ? 1 : 0) (0365) + SET cena ANC \(String(format: "%02X", code)) (0325) + releituras 0364/0324 colocados na fila")
+        drainQueue()
+    }
+
+    /// Toggle Adaptive em Controls: ligar é a cena Adaptive;
+    /// desligar envia só 0365=00 e confirma por 8364=0 (sem forçar
+    /// uma cena — o comportamento do oficial ao desligar o switch
+    /// não foi capturado).
+    func setAdaptiveEnabled(on: Bool) {
+        if on {
+            setANCScene(code: ScalarControl.adaptiveSceneCode)
+            return
+        }
+        guard canSendControl else {
+            logger.log("INFO", "Envio de adaptativo recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        ancSceneSendState = .sending("Adaptive off")
+        pendingSceneCode = 0
+        pendingSceneEnvOn = false
+        pendingEnvResult = nil
+        pendingSceneResult = true // sem releitura de cena neste caminho
+        enqueueControl(setSpecID: "anc-env-set",
+                       frame: ScalarControl.adaptiveFrame(on: false),
+                       confirmSpecID: "anc-env-confirm", confirmGet: 0x0364,
+                       logLine: "SET adaptativo 0 (0365) + releitura 0364 colocados na fila")
+    }
+
+    private var pendingSceneCode: UInt8?
+    private var pendingSceneEnvOn = false
+    private var pendingEnvResult: Bool?
+    private var pendingSceneResult: Bool?
+
+    private func finishSceneConfirmationIfReady() {
+        guard pendingSceneCode != nil,
+              let env = pendingEnvResult, let scene = pendingSceneResult,
+              case .awaitingConfirmation(let label) = ancSceneSendState else { return }
+        let confirmed = pendingSceneEnvOn ? (env || scene) : (env && scene)
+        if confirmed {
+            ancSceneSendState = .confirmed(label)
+            logger.log("INFO", "Controle \(label) confirmado pela releitura (adaptativo=\(env), cena=\(scene))")
+        } else {
+            ancSceneSendState = .failed(label, "releitura não mostrou o estado alvo (adaptativo=\(env), cena=\(scene))")
+            logger.log("ERRO", "Controle \(label) não confirmado pela releitura (adaptativo=\(env), cena=\(scene)). Sem reenvio automático.")
+        }
+        pendingSceneCode = nil
+        pendingEnvResult = nil
+        pendingSceneResult = nil
     }
 
     /// specID (set ou confirm) -> estado correspondente, para
@@ -416,7 +488,7 @@ final class BLEManager: NSObject, ObservableObject {
         switch specID {
         case "touch-set", "touch-confirm": return touchSendState
         case "prompt-volume-set", "prompt-volume-confirm": return promptVolumeSendState
-        case "anc-scene-set", "anc-scene-confirm": return ancSceneSendState
+        case "anc-env-set", "anc-scene-set", "anc-env-confirm", "anc-scene-confirm": return ancSceneSendState
         default: return nil
         }
     }
@@ -425,21 +497,37 @@ final class BLEManager: NSObject, ObservableObject {
         switch specID {
         case "touch-set", "touch-confirm": touchSendState = state
         case "prompt-volume-set", "prompt-volume-confirm": promptVolumeSendState = state
-        case "anc-scene-set", "anc-scene-confirm": ancSceneSendState = state
+        case "anc-env-set", "anc-scene-set", "anc-env-confirm", "anc-scene-confirm": ancSceneSendState = state
         default: break
         }
     }
 
-    private func failControlSend(forSpecID specID: String, reason: String) {
+    private func failControlSend(forSpecID specID: String, reason: String, force: Bool = false) {
+        // Sequência de cena/adaptativo: uma etapa que falha não decide
+        // sozinha — as releituras restantes ainda podem confirmar (ou
+        // não). Registra o resultado parcial e segue; desconexão
+        // (force) decide na hora.
+        if !force, pendingSceneCode != nil,
+           ["anc-env-set", "anc-scene-set", "anc-env-confirm", "anc-scene-confirm"].contains(specID) {
+            logger.log("ERRO", "Etapa \(specID) da sequência de cena falhou: \(reason). Aguardando releituras restantes, sem reenvio.")
+            if specID == "anc-env-confirm" { pendingEnvResult = false }
+            if specID == "anc-scene-confirm" { pendingSceneResult = false }
+            if case .sending(let label) = ancSceneSendState {
+                ancSceneSendState = .awaitingConfirmation(label)
+            }
+            finishSceneConfirmationIfReady()
+            return
+        }
         guard let state = controlState(forSpecID: specID),
               state.isInProgress, let label = state.targetLabel else { return }
         setControlState(.failed(label, reason), forSpecID: specID)
+        if specID.hasPrefix("anc-") { pendingSceneCode = nil }
         logger.log("ERRO", "Controle \(label) não confirmado: \(reason). Sem reenvio automático.")
     }
 
     private func failControlSendsInProgress(reason: String) {
         for specID in ["touch-set", "prompt-volume-set", "anc-scene-set"] {
-            failControlSend(forSpecID: specID, reason: reason)
+            failControlSend(forSpecID: specID, reason: reason, force: true)
         }
     }
 
@@ -450,12 +538,24 @@ final class BLEManager: NSObject, ObservableObject {
     private var pendingControlTargets: [String: UInt8] = [:]
 
     private func evaluateControlConfirmation(specID: String, payload: [UInt8]) {
+        // Releituras da sequência de cena/adaptativo decidem juntas.
+        if specID == "anc-env-confirm" || specID == "anc-scene-confirm" {
+            guard pendingSceneCode != nil,
+                  case .awaitingConfirmation = ancSceneSendState else { return }
+            if specID == "anc-env-confirm" {
+                pendingEnvResult = ScalarControl.scalarConfirmed(
+                    payload: payload, target: pendingSceneEnvOn ? 1 : 0)
+            } else if let code = pendingSceneCode {
+                pendingSceneResult = ScalarControl.sceneConfirmed(
+                    payload: payload, targetCode: code)
+            }
+            finishSceneConfirmationIfReady()
+            return
+        }
         guard let state = controlState(forSpecID: specID),
               case .awaitingConfirmation(let label) = state,
               let target = pendingControlTargets[specID] else { return }
-        let confirmed = specID == "anc-scene-confirm"
-            ? ScalarControl.sceneConfirmed(payload: payload, targetCode: target)
-            : ScalarControl.scalarConfirmed(payload: payload, target: target)
+        let confirmed = ScalarControl.scalarConfirmed(payload: payload, target: target)
         if confirmed {
             setControlState(.confirmed(label), forSpecID: specID)
             logger.log("INFO", "Controle \(label) confirmado pela releitura = \(PeatsProtocol.hex(payload))")
@@ -514,7 +614,8 @@ final class BLEManager: NSObject, ObservableObject {
                                   ("state-anc-level", UInt16(0x0324)),
                                   ("state-touch", UInt16(0x0312)),
                                   ("state-prompt-volume", UInt16(0x0319)),
-                                  ("state-anc-env", UInt16(0x0364))] {
+                                  ("state-anc-env", UInt16(0x0364)),
+                                  ("state-custom-keys", UInt16(0x03AA))] {
                 queue.enqueue(DiagnosticQueue.Item(
                     id: UUID(), specID: specID, getCommand: get,
                     data: PeatsProtocol.frame(command: get)))
@@ -790,6 +891,15 @@ extension BLEManager: CBCentralManagerDelegate {
             if bytes[2] == 0x53 { reasons.append("fabricante indica código S\(bytes[3]) (não confirmado)") }
         }
         guard !reasons.isEmpty else { return }
+        // Diagnóstico (v0.4.0): manufacturer data redigido no log de
+        // scan, uma vez por aparelho por varredura, para investigar
+        // bateria pré-conexão. Endereço nunca registrado (ver
+        // AdvertisementLog). Nada disso aparece na UI normal.
+        if let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data,
+           !loggedAdvertisementIDs.contains(peripheral.identifier) {
+            loggedAdvertisementIDs.insert(peripheral.identifier)
+            logger.log("SCAN", AdvertisementLog.redactedManufacturerDescription([UInt8](manufacturer)))
+        }
         let device = DiscoveredDevice(id: peripheral.identifier, name: name,
                                       candidateReason: reasons.joined(separator: "; "),
                                       rssi: RSSI.intValue, peripheral: peripheral)
@@ -936,12 +1046,12 @@ extension BLEManager: CBPeripheralDelegate {
             } else if let bandIndex = eqBandIndex(for: item.specID) {
                 // Frame de EQ: sem ACK/leitura conhecidos. Escrita
                 // confirmada só avança; no fim, "enviado" sem confirmação.
-                if case .sending(_, let offsets) = eqSendState {
+                if case .sending(_, let presetName, let offsets) = eqSendState {
                     if bandIndex == EQModel.bands.count - 1 {
-                        eqSendState = .sent(offsets: offsets)
+                        eqSendState = .sent(presetName: presetName, offsets: offsets)
                         logger.log("INFO", "EQ enviado (9/9 frames escritos) — sem confirmação de leitura; confira pelo som/app oficial")
                     } else {
-                        eqSendState = .sending(bandIndex: bandIndex + 1, offsets: offsets)
+                        eqSendState = .sending(bandIndex: bandIndex + 1, presetName: presetName, offsets: offsets)
                     }
                 }
                 logger.log("INFO", "Escrita do frame de EQ confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone",

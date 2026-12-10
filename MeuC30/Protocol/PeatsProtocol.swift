@@ -31,8 +31,10 @@ enum ParserEvent {
 }
 
 /// Frame observado: FF 04 00 [comprimento] [vendor:2] [comando:2] [payload].
-/// O parser só aceita esse formato. Bytes fora dele são preservados como
-/// desconhecidos no diagnóstico — nenhum formato alternativo é inventado.
+/// Desde a v0.4.0 o parser também aceita FF 03 00 na recepção
+/// (variante documentada da mesma família de protocolo); o envio
+/// continua FF 04, como validado neste aparelho. Bytes fora desses
+/// formatos são preservados como desconhecidos no diagnóstico.
 enum PeatsProtocol {
     static let maxBufferBytes = 512
 
@@ -72,18 +74,18 @@ struct PacketParser {
             guard buffer[0] == 0xFF else {
                 // Ressincroniza no próximo FF, preservando o lixo como desconhecido.
                 if let next = buffer.firstIndex(of: 0xFF), next > 0 {
-                    events.append(.unknown(bytes: Array(buffer[..<next]), reason: "bytes antes de um cabeçalho FF 04 00"))
+                    events.append(.unknown(bytes: Array(buffer[..<next]), reason: "bytes antes de um cabeçalho FF 03/04 00"))
                     buffer.removeFirst(next)
                     continue
                 }
-                events.append(.unknown(bytes: buffer, reason: "sem cabeçalho FF 04 00"))
+                events.append(.unknown(bytes: buffer, reason: "sem cabeçalho FF 03/04 00"))
                 buffer.removeAll()
                 break
             }
             // Valida os bytes fixos do cabeçalho assim que chegam, mesmo com
-            // o pacote fragmentado: FF 04 00 é o único formato conhecido.
-            if buffer.count >= 2, buffer[1] != 0x04 {
-                events.append(contentsOf: discardInvalidHeader(reason: "segundo byte do cabeçalho não é 04"))
+            // o pacote fragmentado: FF 03 00 ou FF 04 00.
+            if buffer.count >= 2, buffer[1] != 0x04, buffer[1] != 0x03 {
+                events.append(contentsOf: discardInvalidHeader(reason: "segundo byte do cabeçalho não é 03 nem 04"))
                 continue
             }
             if buffer.count >= 3, buffer[2] != 0x00 {
@@ -123,5 +125,42 @@ struct PacketParser {
         let discarded = buffer
         buffer.removeAll()
         return [.unknown(bytes: discarded, reason: "cabeçalho inválido: \(reason)")]
+    }
+}
+
+/// Descrição redigida do manufacturer data do advertisement, só para
+/// o log de diagnóstico (investigação futura de bateria pré-conexão).
+///
+/// Estrutura documentada na família (exemplo H3): company ID (2),
+/// 'S' + código do firmware (2), três bytes candidatos a bateria
+/// L/R/estojo, endereço Bluetooth clássico (6 bytes), 00 e a string
+/// de versão. O endereço NUNCA é registrado: os bytes 7..<13 são
+/// omitidos. Se o formato não casar (curto demais ou sem 'S' na
+/// posição esperada), registra só comprimento + hash FNV-1a, sem
+/// nenhum byte bruto — não dá para saber quais seriam o endereço.
+enum AdvertisementLog {
+    static func redactedManufacturerDescription(_ bytes: [UInt8]) -> String {
+        let hash = fnv1aHex(bytes)
+        guard bytes.count >= 13, bytes[2] == 0x53 else {
+            return "manufacturer data: \(bytes.count) bytes, formato não reconhecido; só comprimento + hash \(hash) (bytes omitidos)"
+        }
+        let prefix = PeatsProtocol.hex(Array(bytes[..<7]))
+        let suffixBytes = Array(bytes[13...])
+        let suffix: String
+        if suffixBytes.allSatisfy({ $0 >= 0x20 && $0 < 0x7F }) {
+            suffix = "\"" + String(bytes: suffixBytes, encoding: .ascii)! + "\""
+        } else {
+            suffix = PeatsProtocol.hex(suffixBytes)
+        }
+        return "manufacturer data: \(bytes.count) bytes, prefixo \(prefix) (company + código + 3 bytes candidatos a bateria), endereço omitido, sufixo \(suffix), hash \(hash)"
+    }
+
+    private static func fnv1aHex(_ bytes: [UInt8]) -> String {
+        var hash: UInt32 = 0x811C_9DC5
+        for byte in bytes {
+            hash ^= UInt32(byte)
+            hash = hash &* 0x0100_0193
+        }
+        return String(format: "%08X", hash)
     }
 }
