@@ -19,8 +19,6 @@ struct HomeView: View {
                 .tabItem { Label("EQ", systemImage: "waveform") }
             ControlsView()
                 .tabItem { Label("Controles", systemImage: "slider.horizontal.3") }
-            DiagnosticsView()
-                .tabItem { Label("Diagnóstico", systemImage: "list.bullet.rectangle") }
         }
     }
 }
@@ -117,18 +115,9 @@ struct StartView: View {
     }
 
     private var readyActions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button(ble.isRunningDiagnostics ? "Lendo…" : "Executar leituras de diagnóstico") {
-                    ble.runDiagnosticReads()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(ble.isRunningDiagnostics)
-                Spacer()
-                Button("Desconectar", role: .destructive) { ble.disconnect() }
-            }
-            Text("Somente leitura: envia apenas consultas (GET). Nenhum comando de alteração é enviado. Fase: \(ble.diagnosticPhase)")
-                .font(.footnote).foregroundStyle(.secondary)
+        HStack {
+            Spacer()
+            Button("Desconectar", role: .destructive) { ble.disconnect() }
         }
     }
 
@@ -164,7 +153,7 @@ struct StartView: View {
 
     private var resourcesCard: some View {
         Card(title: "Recursos", icon: "checkmark.shield") {
-            Text("Modo ANC/Transparência e aplicar EQ validados neste aparelho (EQ sem confirmação de leitura). Bateria com leitura automática e frescor honesto. Multipoint, toque, filme, volume de avisos e encontrar fone continuam bloqueados até validação.")
+            Text("Modo ANC/Transparência, EQ e bateria validados neste aparelho. Toque, dois aparelhos, volume dos avisos e cenas ANC liberados com confirmação por releitura. Diagnóstico fica em Controles, no fim da tela.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -212,7 +201,7 @@ struct BatteryRow: View {
     }
 }
 
-// MARK: - ANC (modo liberado na v0.2.5; cenas continuam só leitura)
+// MARK: - ANC (modo v0.2.5; cenas liberadas na v0.2.8)
 
 struct ANCView: View {
     @EnvironmentObject private var ble: BLEManager
@@ -231,12 +220,12 @@ struct ANCView: View {
 
     private var ancCard: some View {
         Card(title: "Cancelamento de ruído", icon: "ear") {
-            StatusBadge(text: "Modo liberado para teste")
+            StatusBadge(text: "Modo e cenas liberados")
             modeLine
             scenesSection
             modeButtons
             sendStateLine
-            Text("Um envio por toque, sem repetição automática: a confirmação vem da releitura do fone. Cenas e demais controles continuam bloqueados.")
+            Text("Um envio por toque, sem repetição automática: a confirmação vem da releitura do fone. Toque numa cena para aplicá-la.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -262,10 +251,17 @@ struct ANCView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     ForEach(scenes) { scene in
-                        ANCSceneChip(scene: scene)
+                        Button { ble.setANCScene(code: scene.code) } label: {
+                            ANCSceneChip(scene: scene)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!ble.canSendControl)
                     }
                 }
                 Text("Código destacado = cena ativa na resposta 8324.")
+                if let label = ble.ancSceneSendState.label {
+                    Text(label).font(.footnote)
+                }
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -358,7 +354,7 @@ struct EqualizerView: View {
 
     private var eqCard: some View {
         Card(title: "Equalizador", icon: "waveform") {
-            StatusBadge(text: "Aplicar liberado para teste · sem confirmação de leitura")
+            StatusBadge(text: "Validado neste aparelho · sem confirmação de leitura")
             presetLine
             presetButtons
             activeBandHeader
@@ -551,121 +547,146 @@ struct EQTick: View {
     }
 }
 
-// MARK: - Controles (bloqueados)
+// MARK: - Controles (liberados na v0.2.8; diagnóstico escondido aqui)
 
 struct ControlsView: View {
     @EnvironmentObject private var ble: BLEManager
+    @State private var promptVolumeDraft: Double = 45
+    @State private var showMultipointConfirm = false
+    @State private var pendingMultipointOn = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     controlsCard
-                    findCard
+                    diagnosticsLink
                 }
                 .padding()
             }
             .navigationTitle("Controles")
+            .confirmationDialog(
+                "Alterar dois aparelhos pode desconectar e reconfigurar o fone. Continuar?",
+                isPresented: $showMultipointConfirm, titleVisibility: .visible) {
+                Button("Enviar mesmo assim") { ble.setMultipoint(on: pendingMultipointOn) }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .onAppear { syncPromptVolumeDraft() }
+            .onChange(of: ble.observed[0x8319]?.payload) { syncPromptVolumeDraft() }
+        }
+    }
+
+    private func syncPromptVolumeDraft() {
+        if let observed = ble.observed[0x8319],
+           let percent = ReadOnlyState.percent(payload: observed.payload) {
+            promptVolumeDraft = Double(percent)
         }
     }
 
     private var controlsCard: some View {
         Card(title: "Controles", icon: "slider.horizontal.3") {
-            StatusBadge(text: ValidationStatus.blocked.rawValue)
-            ControlRow(title: "ANC adaptativo ao ambiente", replyCommand: 0x8364)
-            ControlRow(title: "Conectar em dois aparelhos", replyCommand: 0x8314)
             touchRow
-            ControlRow(title: "Modo filme", replyCommand: 0x8327)
+            stateLine(ble.touchSendState)
+            multipointRow
+            stateLine(ble.multipointSendState)
             promptVolumeSection
-            BlockedNote(text: "Interruptores desabilitados até cada comando ser validado. Nenhum estado é fingido.")
+            stateLine(ble.promptVolumeSendState)
+            adaptiveRow
+            if !ble.canSendControl {
+                Text("Para alterar: conecte no fone e aguarde a leitura automática confirmar o firmware nesta sessão.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func stateLine(_ state: ControlSendState) -> some View {
+        if let label = state.label {
+            Text(label).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func observedBool(_ reply: UInt16) -> Bool? {
+        guard let observed = ble.observed[reply], observed.payload.count == 2,
+              observed.payload[1] <= 1 else { return nil }
+        return observed.payload[1] == 1
     }
 
     private var touchRow: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Desativar controles de toque")
-                touchStateLine
+                Text(observedBool(0x8312) == nil ? "Estado: aguardando leitura"
+                     : "Estado lido do fone")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Toggle("", isOn: .constant(false)).labelsHidden().disabled(true)
+            Toggle("", isOn: Binding(
+                get: { observedBool(0x8312) ?? false },
+                set: { ble.setTouchDisable(on: $0) }))
+                .labelsHidden()
+                .disabled(!ble.canSendControl || observedBool(0x8312) == nil)
         }
     }
 
-    @ViewBuilder
-    private var touchStateLine: some View {
-        if let observed = ble.observed[0x8312],
-           let label = ReadOnlyState.touchDisableLabel(payload: observed.payload) {
-            Text("Estado (somente leitura): \(label)")
-                .font(.caption).foregroundStyle(.secondary)
-        } else {
-            Text("Estado: não identificado")
-                .font(.caption).foregroundStyle(.secondary)
+    private var multipointRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Conectar em dois aparelhos")
+                Text("Pode desconectar/reconfigurar o fone ao alterar.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(
+                get: { observedBool(0x8314) ?? false },
+                set: { pendingMultipointOn = $0; showMultipointConfirm = true }))
+                .labelsHidden()
+                .disabled(!ble.canSendControl || observedBool(0x8314) == nil)
         }
     }
 
     private var promptVolumeSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Volume dos avisos de voz")
-            promptVolumeValue
-        }
-    }
-
-    @ViewBuilder
-    private var promptVolumeValue: some View {
-        if let observed = ble.observed[0x8319],
-           let percent = ReadOnlyState.percent(payload: observed.payload) {
-            Text("Valor atual (somente leitura): \(percent)")
-                .font(.caption).foregroundStyle(.secondary)
-            Slider(value: .constant(Double(percent)), in: 0...100).disabled(true)
-        } else {
-            Text("Estado: não identificado")
-                .font(.caption).foregroundStyle(.secondary)
-            Slider(value: .constant(0), in: 0...100).disabled(true)
-        }
-    }
-
-    private var findCard: some View {
-        Card(title: "Encontrar fones", icon: "location") {
-            Text("Antes de qualquer som de localização, tire os fones do ouvido.")
-                .font(.footnote).foregroundStyle(.secondary)
             HStack {
-                Button("Encontrar esquerdo") {}.buttonStyle(.bordered).disabled(true)
-                Button("Parar esquerdo") {}.buttonStyle(.bordered).disabled(true)
+                Text("Volume dos avisos de voz")
+                Spacer()
+                Text("\(Int(promptVolumeDraft))").font(.footnote.monospaced())
             }
-            HStack {
-                Button("Encontrar direito") {}.buttonStyle(.bordered).disabled(true)
-                Button("Parar direito") {}.buttonStyle(.bordered).disabled(true)
-            }
-            BlockedNote(text: "Bloqueado: comandos 033A/033B são hipótese, sem prova neste aparelho.")
+            Slider(value: $promptVolumeDraft, in: 0...100, step: 1)
+                .disabled(!ble.canSendControl)
+            Button("Aplicar volume") { ble.setPromptVolume(Int(promptVolumeDraft)) }
+                .buttonStyle(.bordered)
+                .disabled(!ble.canSendControl)
         }
     }
-}
 
-struct ControlRow: View {
-    @EnvironmentObject private var ble: BLEManager
-    let title: String
-    let replyCommand: UInt16?
-
-    var body: some View {
+    private var adaptiveRow: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                stateLine
+                Text("ANC adaptativo ao ambiente")
+                Text(adaptiveStateText)
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Toggle("", isOn: .constant(false)).labelsHidden().disabled(true)
+            Toggle("", isOn: .constant(observedBool(0x8364) ?? false))
+                .labelsHidden().disabled(true)
         }
     }
 
-    @ViewBuilder
-    private var stateLine: some View {
-        if let replyCommand, let observed = ble.observed[replyCommand] {
-            Text("Resposta bruta: payload \(observed.payloadHex)")
-                .font(.caption.monospaced()).foregroundStyle(.secondary)
-        } else {
-            Text("Estado: não identificado")
-                .font(.caption).foregroundStyle(.secondary)
+    private var adaptiveStateText: String {
+        let state = observedBool(0x8364).map { $0 ? "ligado" : "desligado" } ?? "aguardando leitura"
+        return "Somente leitura (\(state)): comando de alteração não confirmado para este aparelho."
+    }
+
+    private var diagnosticsLink: some View {
+        NavigationLink {
+            DiagnosticsView()
+        } label: {
+            Card(title: "Diagnóstico (avançado)", icon: "stethoscope") {
+                Text("Leituras manuais, serviços e log TX/RX, para manutenção.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
+        .buttonStyle(.plain)
     }
 }

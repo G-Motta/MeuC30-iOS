@@ -1,22 +1,16 @@
-# Meu C30 v0.2.7 — diagnóstico + modo ANC + EQ + bateria para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.2.8 — ANC + EQ + bateria + controles para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
-A v0.2.7 conecta, descobre serviços, confirma o notify, lê
-**firmware e as três baterias automaticamente** (polling de 90s em
-primeiro plano, frescor honesto: confirmado/desatualizado/
-indisponível) e executa **leituras de diagnóstico** a pedido do
-usuário, registrando TX/RX com horário em milissegundos. Alterações
-liberadas: os botões de modo **Normal/ANC/Transparência** (SET 0311,
-validado neste aparelho, confirmado só pela releitura) e **Aplicar
-EQ ao fone** (9 frames 0E02 no vendor 001D, validado neste aparelho;
-sem leitura de confirmação, o app diz apenas "enviado"). Modo jogo
-foi removido da interface a
-pedido do usuário (só a leitura segue no diagnóstico). Todos os
-outros comandos de alteração (cenas, multipoint, toque, filme,
-volume de avisos, encontrar fone) continuam bloqueados. É melhor um
-botão claramente desabilitado do que um que finge funcionar.
+Conecta, lê **firmware, as três baterias e o estado dos controles
+automaticamente** e controla o fone: modo **Normal/ANC/
+Transparência** (SET 0311) e **EQ** (0E02), validados neste
+aparelho, e — liberados na v0.2.8 com SET documentado e
+confirmação por releitura — **desativar toque, dois aparelhos,
+volume dos avisos e cenas ANC**. Encontrar fones, modo filme e
+modo jogo foram removidos a pedido do usuário. O diagnóstico
+(leituras manuais e log TX/RX) fica escondido em Controles.
 
 ## Confirmado / hipótese / bloqueado
 
@@ -45,8 +39,12 @@ botão claramente desabilitado do que um que finge funcionar.
   (vendor 000A, característica 1102, payload [00, 0–100]) e estados
   confirmado/desatualizado/indisponível. Estojo confirmado; ordem
   esquerdo/direito continua hipótese até os níveis diferirem.
-- **Bloqueado:** toda outra alteração de estado; escrita/notify em
-  FF12/FF14/FF15; atualização de firmware; reset de fábrica.
+- **Liberado para teste (v0.2.8):** toque, dois aparelhos, volume
+  dos avisos e cenas ANC — SET documentado, confirmação só pela
+  releitura; ainda não testados neste aparelho.
+- **Bloqueado:** ANC adaptativo (somente leitura), gestos,
+  escrita/notify em FF12/FF14/FF15, atualização de firmware e
+  reset de fábrica.
 
 Detalhes em `docs/AUDITORIA.md` e no registro de comandos
 `MeuC30/Protocol/CommandRegistry.swift`.

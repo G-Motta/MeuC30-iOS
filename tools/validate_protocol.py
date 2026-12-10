@@ -395,6 +395,31 @@ def _():
     assert m.ingest(0x8307, bytes([0, 64]), source="spontaneous") == ("accepted", "right", 64)
     assert m.reading("right")["source"] == "spontaneous"
 
+
+# v0.2.8: controles liberados (SET documentado, releitura confirma).
+def scalar_confirmed(payload, target):
+    return len(payload) == 2 and payload[1] == target
+def scene_confirmed(payload, target):
+    scenes = anc_scenes(payload)
+    return bool(scenes) and any(code == target and active for code, active in scenes)
+
+@test("controles: frames toque/dois aparelhos/volume/cena")
+def _():
+    assert frame(0x000A, 0x0313, bytes([1])).hex().upper() == "FF040001000A031301"
+    assert frame(0x000A, 0x0313, bytes([0])).hex().upper() == "FF040001000A031300"
+    assert frame(0x000A, 0x0315, bytes([1])).hex().upper() == "FF040001000A031501"
+    assert frame(0x000A, 0x0320, bytes([45])).hex().upper() == "FF040001000A03202D"
+    assert frame(0x000A, 0x0325, bytes([0x14])).hex().upper() == "FF040001000A032514"
+@test("controles: confirmacao so pelo valor alvo na releitura")
+def _():
+    assert scalar_confirmed(bytes([0,1]), 1)
+    assert not scalar_confirmed(bytes([0,0]), 1)
+    assert not scalar_confirmed(bytes([1]), 1)
+    payload = bytes.fromhex("1200130014011100")
+    assert scene_confirmed(payload, 0x14)
+    assert not scene_confirmed(payload, 0x11)
+    assert not scene_confirmed(bytes([0x14]), 0x14)
+
 failed=0
 for name,fn in tests:
     try:

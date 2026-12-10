@@ -6,7 +6,6 @@ struct DiagnosticsView: View {
     @State private var exportURL: URL?
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     Card(title: "Leituras de diagnóstico", icon: "stethoscope") {
@@ -80,7 +79,6 @@ struct DiagnosticsView: View {
                 .padding()
             }
             .navigationTitle("Diagnóstico")
-        }
     }
 
     private func exportLog() {

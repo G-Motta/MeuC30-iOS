@@ -4,9 +4,9 @@ import Foundation
 /// captura de diagnóstico no C30 do usuário (2026-12-09, 4 rodadas
 /// idênticas) comparada com prints do app oficial minutos depois, e ordem
 /// esquerdo/direito conforme documentação aberta do protocolo.
-/// Nenhuma função aqui envia comando. Na v0.2.5 o único envio de
-/// alteração é o modo ANC (Features/ANCMode.swift); todos os demais
-/// controles seguem bloqueados e sem código de envio SET.
+/// Nenhuma função aqui envia comando; os envios vivem em
+/// Features/ANCMode.swift, EQApply.swift e Controls.swift.
+
 enum ReadOnlyState {
     /// 8309: texto ASCII do firmware, ex. "S22_20251209_v0.7.5" (confirmado).
     static func firmwareText(payload: [UInt8]) -> String? {

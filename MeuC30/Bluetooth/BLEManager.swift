@@ -19,22 +19,21 @@ enum ConnectionState: Equatable {
         case .connecting(let name): return "Conectando em \(name)…"
         case .discovering: return "Conectado — descobrindo serviços…"
         case .configuringNotifications: return "Configurando notificações…"
-        case .ready(let name): return "Pronto para diagnóstico — \(name)"
+        case .ready(let name): return "Pronto — \(name)"
         case .failed(let reason): return "Falha: \(reason)"
         }
     }
 }
 
-/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.7: leituras de
-/// diagnóstico (GET) a pedido explícito, módulo de bateria com
-/// leitura automática ao conectar e polling de 90s em primeiro plano
-/// (só GETs já validados 0306/0307/0323 + firmware 0309) e duas
-/// alterações liberadas e validadas no hardware: SET de modo ANC
-/// (0311, v0.2.5) e aplicar EQ (0E02 vendor 001D, v0.2.6, sem
-/// leitura de confirmação). Um envio por toque, sem reenvio
-/// automático. Todos os outros SET/encontrar continuam bloqueados e
-/// sem código de envio; modo jogo foi removido da UI a pedido do
-/// usuário (só a leitura 030E segue no diagnóstico).
+/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.8: bateria
+/// automática (v0.2.7), modo ANC (0311) e EQ (0E02) validados no
+/// hardware, e controles liberados por autorização do usuário com
+/// SET documentado + releitura: desativar toque (0313), dois
+/// aparelhos (0315), volume dos avisos (0320) e cenas ANC (0325).
+/// Um envio por toque, sem reenvio automático. Encontrar fones,
+/// modo filme e modo jogo foram removidos a pedido do usuário.
+/// ANC adaptativo segue somente leitura (SET não confirmado para
+/// este aparelho, não inferido); gestos não liberados.
 final class BLEManager: NSObject, ObservableObject {
     @Published var bluetoothState: CBManagerState = .unknown
     @Published var connectionState: ConnectionState = .idle
@@ -50,6 +49,11 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var ancModeSendState: ANCModeSendState = .idle
     /// Estado do envio de EQ (validado no hardware na v0.2.6).
     @Published var eqSendState: EQSendState = .idle
+    /// Estados dos controles liberados na v0.2.8 (releitura confirma).
+    @Published var touchSendState: ControlSendState = .idle
+    @Published var multipointSendState: ControlSendState = .idle
+    @Published var promptVolumeSendState: ControlSendState = .idle
+    @Published var ancSceneSendState: ControlSendState = .idle
     /// Monitor de bateria (Features/BatteryMonitor.swift): frescor
     /// honesto por componente, sem valor velho exibido como atual.
     @Published private(set) var battery = BatteryMonitor()
@@ -81,10 +85,22 @@ final class BLEManager: NSObject, ObservableObject {
 
     /// Botões de modo ANC só habilitam com conexão pronta (notify 1102
     /// confirmado), firmware S22 lido nesta sessão e nada em andamento.
+    var controlSendInProgress: Bool {
+        touchSendState.isInProgress || multipointSendState.isInProgress
+            || promptVolumeSendState.isInProgress || ancSceneSendState.isInProgress
+    }
+
     var canSetANCMode: Bool {
         isReady && firmwareS22ConfirmedThisSession
             && !isRunningDiagnostics && !ancModeSendState.isInProgress
-            && !eqSendState.isInProgress
+            && !eqSendState.isInProgress && !controlSendInProgress
+    }
+
+    /// Controles v0.2.8: mesmo padrão seguro do modo ANC.
+    var canSendControl: Bool {
+        isReady && firmwareS22ConfirmedThisSession
+            && !isRunningDiagnostics && !ancModeSendState.isInProgress
+            && !eqSendState.isInProgress && !controlSendInProgress
     }
 
     /// Aplicar EQ exige o mesmo que o modo ANC: conexão pronta (notify
@@ -93,7 +109,7 @@ final class BLEManager: NSObject, ObservableObject {
     var canApplyEQ: Bool {
         isReady && firmwareS22ConfirmedThisSession
             && !isRunningDiagnostics && !ancModeSendState.isInProgress
-            && !eqSendState.isInProgress
+            && !eqSendState.isInProgress && !controlSendInProgress
     }
 
     /// Atualização manual de bateria: só com fila ociosa e nada em
@@ -101,6 +117,7 @@ final class BLEManager: NSObject, ObservableObject {
     var canRefreshBattery: Bool {
         isReady && queue.isIdle && !isRunningDiagnostics
             && !ancModeSendState.isInProgress && !eqSendState.isInProgress
+            && !controlSendInProgress
     }
 
     func batteryReading(_ component: BatteryComponent) -> BatteryReading {
@@ -201,6 +218,7 @@ final class BLEManager: NSObject, ObservableObject {
         if eqSendState.isInProgress {
             failEQSend(reason: reason)
         }
+        failControlSendsInProgress(reason: reason)
         firmwareS22ConfirmedThisSession = false
         let affectedItems = [queue.current].compactMap { $0 } + queue.pending
         let affected = affectedItems.map(\.specID)
@@ -227,7 +245,7 @@ final class BLEManager: NSObject, ObservableObject {
 
     func runDiagnosticReads() {
         guard isReady, !isRunningDiagnostics, !ancModeSendState.isInProgress,
-              !eqSendState.isInProgress else { return }
+              !eqSendState.isInProgress, !controlSendInProgress else { return }
         isRunningDiagnostics = true
         diagnosticPhase = "Na fila"
         for spec in CommandRegistry.diagnosticGets {
@@ -331,6 +349,140 @@ final class BLEManager: NSObject, ObservableObject {
         queue.cancelAll()
     }
 
+    // MARK: - Controles liberados na v0.2.8 (SET documentado + releitura)
+    //
+    // Mesmo padrão do modo ANC: um SET por toque, sem ACK esperado,
+    // confirmação somente pela releitura do GET. Outro valor,
+    // timeout, erro ou desconexão = falhou, sem reenviar.
+
+    private func enqueueControl(setSpecID: String, frame: Data,
+                                confirmSpecID: String, confirmGet: UInt16,
+                                logLine: String) {
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: setSpecID, getCommand: confirmGet,
+            data: frame, expectsReply: false))
+        queue.enqueue(DiagnosticQueue.Item(
+            id: UUID(), specID: confirmSpecID, getCommand: confirmGet,
+            data: PeatsProtocol.frame(command: confirmGet)))
+        logger.log("FILA", logLine)
+        drainQueue()
+    }
+
+    func setTouchDisable(on: Bool) {
+        guard canSendControl else {
+            logger.log("INFO", "Envio de desativar toque recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        let label = "desativar toque \(on ? "ligado" : "desligado")"
+        touchSendState = .sending(label)
+        pendingControlTargets["touch-confirm"] = on ? 1 : 0
+        enqueueControl(setSpecID: "touch-set",
+                       frame: ScalarControl.touchDisableFrame(on: on),
+                       confirmSpecID: "touch-confirm", confirmGet: 0x0312,
+                       logLine: "SET desativar toque \(on ? 1 : 0) (0313) + releitura 0312 colocados na fila")
+    }
+
+    func setMultipoint(on: Bool) {
+        guard canSendControl else {
+            logger.log("INFO", "Envio de dois aparelhos recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        let label = "dois aparelhos \(on ? "ligado" : "desligado")"
+        multipointSendState = .sending(label)
+        pendingControlTargets["multipoint-confirm"] = on ? 1 : 0
+        enqueueControl(setSpecID: "multipoint-set",
+                       frame: ScalarControl.multipointFrame(on: on),
+                       confirmSpecID: "multipoint-confirm", confirmGet: 0x0314,
+                       logLine: "SET dois aparelhos \(on ? 1 : 0) (0315) + releitura 0314 colocados na fila; pode desconectar/reconfigurar")
+    }
+
+    func setPromptVolume(_ value: Int) {
+        guard canSendControl else {
+            logger.log("INFO", "Envio de volume dos avisos recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        let clamped = ScalarControl.clampedPromptVolume(value)
+        promptVolumeSendState = .sending("volume dos avisos \(clamped)")
+        pendingControlTargets["prompt-volume-confirm"] = UInt8(clamped)
+        enqueueControl(setSpecID: "prompt-volume-set",
+                       frame: ScalarControl.promptVolumeFrame(clamped),
+                       confirmSpecID: "prompt-volume-confirm", confirmGet: 0x0319,
+                       logLine: "SET volume dos avisos \(clamped) (0320) + releitura 0319 colocados na fila")
+    }
+
+    func setANCScene(code: UInt8) {
+        guard canSendControl else {
+            logger.log("INFO", "Envio de cena ANC recusado: requer conexão pronta, notify confirmado e firmware S22 lido nesta sessão")
+            return
+        }
+        let label = String(format: "cena ANC %02X", code)
+        ancSceneSendState = .sending(label)
+        pendingControlTargets["anc-scene-confirm"] = code
+        enqueueControl(setSpecID: "anc-scene-set",
+                       frame: ScalarControl.ancSceneFrame(code: code),
+                       confirmSpecID: "anc-scene-confirm", confirmGet: 0x0324,
+                       logLine: "SET cena ANC \(String(format: "%02X", code)) (0325) + releitura 0324 colocados na fila")
+    }
+
+    /// specID (set ou confirm) -> estado correspondente, para
+    /// transições e falhas genéricas da fila.
+    private func controlState(forSpecID specID: String) -> ControlSendState? {
+        switch specID {
+        case "touch-set", "touch-confirm": return touchSendState
+        case "multipoint-set", "multipoint-confirm": return multipointSendState
+        case "prompt-volume-set", "prompt-volume-confirm": return promptVolumeSendState
+        case "anc-scene-set", "anc-scene-confirm": return ancSceneSendState
+        default: return nil
+        }
+    }
+
+    private func setControlState(_ state: ControlSendState, forSpecID specID: String) {
+        switch specID {
+        case "touch-set", "touch-confirm": touchSendState = state
+        case "multipoint-set", "multipoint-confirm": multipointSendState = state
+        case "prompt-volume-set", "prompt-volume-confirm": promptVolumeSendState = state
+        case "anc-scene-set", "anc-scene-confirm": ancSceneSendState = state
+        default: break
+        }
+    }
+
+    private func failControlSend(forSpecID specID: String, reason: String) {
+        guard let state = controlState(forSpecID: specID),
+              state.isInProgress, let label = state.targetLabel else { return }
+        setControlState(.failed(label, reason), forSpecID: specID)
+        logger.log("ERRO", "Controle \(label) não confirmado: \(reason). Sem reenvio automático.")
+    }
+
+    private func failControlSendsInProgress(reason: String) {
+        for specID in ["touch-set", "multipoint-set", "prompt-volume-set", "anc-scene-set"] {
+            failControlSend(forSpecID: specID, reason: reason)
+        }
+    }
+
+    /// Avalia a releitura de um controle. Só decide se ainda aguardava
+    /// confirmação. Alvo derivado do rótulo não é usado: o valor alvo
+    /// é relido do estado? Não — guardamos o alvo no fechamento via
+    /// payload esperado registrado em pendingControlTargets.
+    private var pendingControlTargets: [String: UInt8] = [:]
+
+    private func evaluateControlConfirmation(specID: String, payload: [UInt8]) {
+        guard let state = controlState(forSpecID: specID),
+              case .awaitingConfirmation(let label) = state,
+              let target = pendingControlTargets[specID] else { return }
+        let confirmed = specID == "anc-scene-confirm"
+            ? ScalarControl.sceneConfirmed(payload: payload, targetCode: target)
+            : ScalarControl.scalarConfirmed(payload: payload, target: target)
+        if confirmed {
+            setControlState(.confirmed(label), forSpecID: specID)
+            logger.log("INFO", "Controle \(label) confirmado pela releitura = \(PeatsProtocol.hex(payload))")
+        } else {
+            failControlSend(forSpecID: specID,
+                            reason: "releitura = \(PeatsProtocol.hex(payload)), esperado valor \(target)")
+        }
+        pendingControlTargets[specID] = nil
+    }
+
+
     // MARK: - Bateria (módulo BatteryMonitor, v0.2.7)
     //
     // Só GETs já validados (firmware 0309 + baterias 0306/0307/0323),
@@ -370,7 +522,22 @@ final class BLEManager: NSObject, ObservableObject {
                 id: UUID(), specID: specID, getCommand: component.getCommand,
                 data: PeatsProtocol.frame(command: component.getCommand)))
         }
-        logger.log("FILA", "Leituras de bateria (\(source.label)) colocadas na fila: GET 0306/0307/0323\(includeFirmware ? " + firmware 0309" : "")")
+        if includeFirmware {
+            // Estado atual dos controles (somente leitura) para a UI
+            // não fingir estado: modo/cenas ANC, toque, dois
+            // aparelhos, volume dos avisos e ANC adaptativo.
+            for (specID, get) in [("state-anc-mode", UInt16(0x0310)),
+                                  ("state-anc-level", UInt16(0x0324)),
+                                  ("state-touch", UInt16(0x0312)),
+                                  ("state-multipoint", UInt16(0x0314)),
+                                  ("state-prompt-volume", UInt16(0x0319)),
+                                  ("state-anc-env", UInt16(0x0364))] {
+                queue.enqueue(DiagnosticQueue.Item(
+                    id: UUID(), specID: specID, getCommand: get,
+                    data: PeatsProtocol.frame(command: get)))
+            }
+        }
+        logger.log("FILA", "Leituras de bateria (\(source.label)) colocadas na fila: GET 0306/0307/0323\(includeFirmware ? " + firmware 0309 + estado dos controles" : "")")
         drainQueue()
     }
 
@@ -380,7 +547,8 @@ final class BLEManager: NSObject, ObservableObject {
         guard !batteryMonitoringActive else { return }
         batteryMonitoringActive = true
         if queue.isIdle, !isRunningDiagnostics,
-           !ancModeSendState.isInProgress, !eqSendState.isInProgress {
+           !ancModeSendState.isInProgress, !eqSendState.isInProgress,
+           !controlSendInProgress {
             enqueueBatteryReads(source: .periodic, includeFirmware: true)
         }
         scheduleBatteryPoll()
@@ -399,7 +567,8 @@ final class BLEManager: NSObject, ObservableObject {
             self.battery.refresh()
             if UIApplication.shared.applicationState == .active,
                self.queue.isIdle, !self.isRunningDiagnostics,
-               !self.ancModeSendState.isInProgress, !self.eqSendState.isInProgress {
+               !self.ancModeSendState.isInProgress, !self.eqSendState.isInProgress,
+               !self.controlSendInProgress {
                 self.enqueueBatteryReads(source: .periodic, includeFirmware: false)
             }
             self.scheduleBatteryPoll()
@@ -444,6 +613,7 @@ final class BLEManager: NSObject, ObservableObject {
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 failANCModeSend(reason: "característica sem propriedade Write")
             }
+            failControlSend(forSpecID: item.specID, reason: "característica sem propriedade Write")
             if eqBandIndex(for: item.specID) != nil {
                 failEQSend(reason: "característica sem propriedade Write")
             }
@@ -461,6 +631,7 @@ final class BLEManager: NSObject, ObservableObject {
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 self.failANCModeSend(reason: "timeout de escrita")
             }
+            self.failControlSend(forSpecID: item.specID, reason: "timeout de escrita")
             if self.eqBandIndex(for: item.specID) != nil {
                 self.failEQSend(reason: "timeout de escrita")
             }
@@ -481,6 +652,7 @@ final class BLEManager: NSObject, ObservableObject {
             if item.specID == "anc-mode-confirm" {
                 self.failANCModeSend(reason: "releitura 0310 sem resposta (timeout)")
             }
+            self.failControlSend(forSpecID: item.specID, reason: "releitura sem resposta (timeout)")
             self.drainQueue()
         }
         replyTimer = timer
@@ -572,6 +744,7 @@ final class BLEManager: NSObject, ObservableObject {
             if item.specID == "anc-mode-confirm" {
                 evaluateANCModeConfirmation(payload: packet.payload)
             }
+            evaluateControlConfirmation(specID: item.specID, payload: packet.payload)
             drainQueue()
         } else if !batteryAccepted && !batteryRejected {
             logger.log("INFO", "Resposta não associada a consulta pendente (comando/vendor/característica não conferem, fora de ordem ou espontânea); registrada sem concluir nada")
@@ -792,12 +965,17 @@ extension BLEManager: CBPeripheralDelegate {
                            characteristicUUID: characteristic.uuid.uuidString)
                 drainQueue()
             } else {
-                // SET de modo ANC: sem ACK esperado. Escrita confirmada
-                // NÃO é execução; a releitura 0310 decide.
-                if case .sending(let mode) = ancModeSendState {
+                // SET sem ACK esperado (modo ANC ou controle v0.2.8):
+                // escrita confirmada NÃO é execução; a releitura decide.
+                if item.specID == "anc-mode-set",
+                   case .sending(let mode) = ancModeSendState {
                     ancModeSendState = .awaitingConfirmation(mode)
                 }
-                logger.log("INFO", "Escrita do SET confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone; aguardando releitura 0310",
+                if let state = controlState(forSpecID: item.specID),
+                   case .sending(let label) = state {
+                    setControlState(.awaitingConfirmation(label), forSpecID: item.specID)
+                }
+                logger.log("INFO", "Escrita do SET confirmada pelo CoreBluetooth (\(item.specID)) — isto NÃO confirma execução pelo fone; aguardando releitura",
                            characteristicUUID: characteristic.uuid.uuidString)
                 drainQueue()
             }
@@ -811,6 +989,7 @@ extension BLEManager: CBPeripheralDelegate {
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 failANCModeSend(reason: "erro de escrita: \(message)")
             }
+            failControlSend(forSpecID: item.specID, reason: "erro de escrita: \(message)")
             if eqBandIndex(for: item.specID) != nil {
                 failEQSend(reason: "erro de escrita: \(message)")
             }

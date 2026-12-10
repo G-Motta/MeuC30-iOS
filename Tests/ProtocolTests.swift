@@ -290,23 +290,27 @@ final class DiagnosticQueueTests: XCTestCase {
 final class SafetyTests: XCTestCase {
     func testBlockedCommandsHaveNoDiagnosticPath() {
         let ids = CommandRegistry.diagnosticGets.map(\.id)
-        XCTAssertFalse(ids.contains("find-left"))
-        XCTAssertFalse(ids.contains("find-right"))
         XCTAssertFalse(ids.contains("eq"))
-        // v0.2.6: modo ANC confirmado no hardware; aplicar EQ liberado
-        // para teste (não testado); todo o resto continua bloqueado.
-        // Modo jogo não tem SET no registro (removido a pedido).
+        // v0.2.8: encontrar fones e modo filme removidos do registro;
+        // ANC/EQ confirmados; toque/dois aparelhos/volume/cenas
+        // liberados para teste (SET documentado, releitura confirma);
+        // ANC adaptativo sem SET (não inferido); jogo sem SET.
+        let allIDs = CommandRegistry.all.map(\.id)
+        XCTAssertFalse(allIDs.contains("find-left"))
+        XCTAssertFalse(allIDs.contains("find-right"))
+        XCTAssertFalse(allIDs.contains("movie"))
         for spec in CommandRegistry.all where spec.setCommand != nil {
             switch spec.id {
-            case "anc-mode":
+            case "anc-mode", "eq":
                 XCTAssertEqual(spec.status, .confirmed, spec.id)
-            case "eq":
+            case "touch", "multipoint", "prompt-volume", "anc-level":
                 XCTAssertEqual(spec.status, .untested, spec.id)
             default:
-                XCTAssertEqual(spec.status, .blocked, spec.id)
+                XCTFail("SET inesperado no registro: \(spec.id)")
             }
         }
         XCTAssertNil(CommandRegistry.all.first { $0.id == "game" }?.setCommand)
+        XCTAssertNil(CommandRegistry.all.first { $0.id == "anc-env" }?.setCommand)
     }
 
     func testEQClamp() {
@@ -666,5 +670,58 @@ final class BatteryMonitorTests: XCTestCase {
         monitor.markReadFailed(.left, sessionID: monitor.sessionID)
         XCTAssertEqual(monitor.reading(for: .left).availability, .confirmed)
         XCTAssertEqual(monitor.reading(for: .left).percent, 80)
+    }
+}
+
+
+/// Controles liberados na v0.2.8: frames SET documentados e
+/// confirmação somente pela releitura.
+final class ControlsTests: XCTestCase {
+    func testTouchAndMultipointFrames() {
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.touchDisableFrame(on: true)),
+                       "FF 04 00 01 00 0A 03 13 01")
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.touchDisableFrame(on: false)),
+                       "FF 04 00 01 00 0A 03 13 00")
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.multipointFrame(on: true)),
+                       "FF 04 00 01 00 0A 03 15 01")
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.multipointFrame(on: false)),
+                       "FF 04 00 01 00 0A 03 15 00")
+    }
+
+    func testPromptVolumeFrameAndClamp() {
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.promptVolumeFrame(45)),
+                       "FF 04 00 01 00 0A 03 20 2D")
+        XCTAssertEqual(ScalarControl.clampedPromptVolume(-5), 0)
+        XCTAssertEqual(ScalarControl.clampedPromptVolume(150), 100)
+        XCTAssertEqual(ScalarControl.promptVolumeFrame(150),
+                       ScalarControl.promptVolumeFrame(100))
+    }
+
+    func testANCSceneFrame() {
+        XCTAssertEqual(PeatsProtocol.hex(ScalarControl.ancSceneFrame(code: 0x14)),
+                       "FF 04 00 01 00 0A 03 25 14")
+    }
+
+    func testScalarConfirmationOnlyOnTargetValue() {
+        XCTAssertTrue(ScalarControl.scalarConfirmed(payload: [0x00, 0x01], target: 1))
+        XCTAssertFalse(ScalarControl.scalarConfirmed(payload: [0x00, 0x00], target: 1))
+        XCTAssertFalse(ScalarControl.scalarConfirmed(payload: [0x01], target: 1))
+        XCTAssertTrue(ScalarControl.scalarConfirmed(payload: [0x00, 0x2D], target: 45))
+    }
+
+    func testSceneConfirmationOnlyWhenTargetActive() {
+        let payload: [UInt8] = [0x12, 0x00, 0x13, 0x00, 0x14, 0x01, 0x11, 0x00]
+        XCTAssertTrue(ScalarControl.sceneConfirmed(payload: payload, targetCode: 0x14))
+        XCTAssertFalse(ScalarControl.sceneConfirmed(payload: payload, targetCode: 0x11))
+        XCTAssertFalse(ScalarControl.sceneConfirmed(payload: [0x14], targetCode: 0x14))
+    }
+
+    func testControlSendStateLabels() {
+        XCTAssertFalse(ControlSendState.idle.isInProgress)
+        XCTAssertTrue(ControlSendState.sending("x").isInProgress)
+        XCTAssertTrue(ControlSendState.awaitingConfirmation("x").isInProgress)
+        XCTAssertFalse(ControlSendState.confirmed("x").isInProgress)
+        XCTAssertTrue(ControlSendState.failed("x", "timeout").label?
+            .contains("Nada foi reenviado") == true)
     }
 }

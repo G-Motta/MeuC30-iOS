@@ -1,5 +1,20 @@
 # Histórico de alterações
 
+## v0.2.8 — 2026-12-10
+- Liberados, por autorização do usuário e com SET documentado +
+  confirmação por releitura: desativar toque (0313/0312), dois
+  aparelhos (0315/0314, com aviso e confirmação explícita), volume
+  dos avisos (0320/0319, faixa 0–100) e cenas ANC (0325/0324,
+  códigos sem nomes inventados). Um envio por toque, sem reenvio.
+- Removidos a pedido do usuário: encontrar fones e modo filme
+  (UI e registro); modo jogo continua fora.
+- Diagnóstico escondido: saiu da barra principal, acesso em
+  Controles → "Diagnóstico (avançado)".
+- ANC adaptativo somente leitura (SET não confirmado, não
+  inferido); gestos não liberados.
+- Versão 0.2.8, build 10. Controles novos ainda não testados no
+  hardware: compilar não prova funcionamento no fone.
+
 ## v0.2.7 — 2026-12-10
 - Módulo de bateria (`Features/BatteryMonitor.swift`), puro e
   testável, separado de ANC/EQ: componentes esquerdo/direito/estojo
