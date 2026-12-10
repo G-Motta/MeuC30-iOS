@@ -274,6 +274,127 @@ def _():
     assert q.write_callback(W,W)[0]=="accepted"
     assert q.start_next()[0]=="anc-mode-confirm"
 
+
+# v0.2.7: espelho do BatteryMonitor.swift. Aceitacao estrita e
+# frescor honesto; invalido nunca apaga leitura boa.
+BATTERY_COMPONENTS = {0x8306: "left", 0x8307: "right", 0x8323: "case"}
+class BatteryMonitor:
+    STALE_AFTER = 180
+    def __init__(self, clock):
+        self.clock = clock; self.session = 0; self.connected = False
+        self.readings = {c: {"percent": None, "updated": None, "source": None,
+                             "availability": "unknown", "session": None}
+                         for c in ("left", "right", "case")}
+    def reading(self, component):
+        r = dict(self.readings[component])
+        if (r["availability"] == "confirmed" and r["updated"] is not None
+                and self.clock() - r["updated"] > self.STALE_AFTER):
+            r["availability"] = "stale"
+        return r
+    def begin_session(self):
+        self.session += 1; self.connected = True
+        for r in self.readings.values():
+            if r["percent"] is not None: r["availability"] = "stale"
+            elif r["availability"] == "unavailable": r["availability"] = "unknown"
+    def end_session(self):
+        if not self.connected: return
+        self.connected = False; self.session += 1
+        for r in self.readings.values():
+            if r["percent"] is not None: r["availability"] = "stale"
+    def ingest(self, command, payload, vendor=0x000A, uuid="1102",
+               expected_uuid="1102", source="periodic", session=None, date=None):
+        component = BATTERY_COMPONENTS.get(command)
+        if component is None: return ("notBattery",)
+        if session is None: session = self.session
+        if not self.connected or session != self.session:
+            return ("rejected", component, "sessao antiga")
+        if vendor != 0x000A: return ("rejected", component, "vendor")
+        if uuid.upper() != expected_uuid.upper():
+            return ("rejected", component, "caracteristica")
+        if len(payload) != 2: return ("rejected", component, "payload")
+        if payload[0] != 0: return ("rejected", component, "status")
+        if payload[1] > 100: return ("rejected", component, "percentual")
+        now = self.clock() if date is None else date
+        updated = self.readings[component]["updated"]
+        if updated is not None and now < updated:
+            return ("rejected", component, "fora de ordem")
+        self.readings[component] = {"percent": payload[1], "updated": now,
+            "source": source, "availability": "confirmed", "session": self.session}
+        return ("accepted", component, payload[1])
+    def mark_read_failed(self, component, session=None):
+        if session is None: session = self.session
+        if not self.connected or session != self.session: return
+        r = self.readings[component]
+        if r["session"] != self.session: r["availability"] = "unavailable"
+
+def _battery_monitor():
+    state = {"now": 1_000_000.0}
+    m = BatteryMonitor(clock=lambda: state["now"]); m.begin_session()
+    return m, state
+
+@test("bateria: aceita 0/100 e estojo 30 confirmado")
+def _():
+    m, _ = _battery_monitor()
+    assert m.ingest(0x8306, bytes([0, 0])) == ("accepted", "left", 0)
+    assert m.ingest(0x8323, bytes([0, 0x1E])) == ("accepted", "case", 30)
+    assert m.reading("case")["availability"] == "confirmed"
+@test("bateria: rejeita 101 e payload 1/3 bytes")
+def _():
+    m, _ = _battery_monitor()
+    assert m.ingest(0x8306, bytes([0, 101]))[0] == "rejected"
+    assert m.ingest(0x8306, bytes([0]))[0] == "rejected"
+    assert m.ingest(0x8306, bytes([0, 50, 0]))[0] == "rejected"
+    assert m.reading("left")["percent"] is None
+@test("bateria: rejeita status!=0, vendor e caracteristica errados")
+def _():
+    m, _ = _battery_monitor()
+    assert m.ingest(0x8306, bytes([1, 90]))[0] == "rejected"
+    assert m.ingest(0x8306, bytes([0, 90]), vendor=0x001D)[0] == "rejected"
+    assert m.ingest(0x8306, bytes([0, 90]), uuid="FF14")[0] == "rejected"
+    assert m.ingest(0x8310, bytes([0, 1])) == ("notBattery",)
+@test("bateria: invalido preserva leitura boa")
+def _():
+    m, _ = _battery_monitor()
+    m.ingest(0x8306, bytes([0, 80])); m.ingest(0x8306, bytes([0, 200]))
+    assert m.reading("left")["percent"] == 80
+@test("bateria: ausente unknown, timeout unavailable, estojo sem numero")
+def _():
+    m, _ = _battery_monitor()
+    assert m.reading("case")["availability"] == "unknown"
+    m.mark_read_failed("case")
+    r = m.reading("case")
+    assert r["availability"] == "unavailable" and r["percent"] is None
+@test("bateria: repetida atualiza horario, fora de ordem rejeitada")
+def _():
+    m, state = _battery_monitor()
+    m.ingest(0x8306, bytes([0, 80])); state["now"] += 60
+    m.ingest(0x8306, bytes([0, 80]))
+    assert m.reading("left")["updated"] == state["now"]
+    assert m.ingest(0x8306, bytes([0, 70]), date=state["now"] - 30)[0] == "rejected"
+@test("bateria: sessao antiga descartada")
+def _():
+    m, _ = _battery_monitor(); old = m.session
+    m.end_session(); m.begin_session()
+    assert m.ingest(0x8306, bytes([0, 55]), session=old)[0] == "rejected"
+@test("bateria: desconectar stale, reconectar stale ate nova leitura")
+def _():
+    m, _ = _battery_monitor()
+    m.ingest(0x8306, bytes([0, 80])); m.end_session()
+    assert m.reading("left")["availability"] == "stale"
+    m.begin_session(); assert m.reading("left")["availability"] == "stale"
+    m.ingest(0x8306, bytes([0, 79]))
+    assert m.reading("left")["availability"] == "confirmed"
+@test("bateria: stale por relogio apos 3 minutos")
+def _():
+    m, state = _battery_monitor()
+    m.ingest(0x8306, bytes([0, 80])); state["now"] += 181
+    assert m.reading("left")["availability"] == "stale"
+@test("bateria: espontanea valida aceita com fonte")
+def _():
+    m, _ = _battery_monitor()
+    assert m.ingest(0x8307, bytes([0, 64]), source="spontaneous") == ("accepted", "right", 64)
+    assert m.reading("right")["source"] == "spontaneous"
+
 failed=0
 for name,fn in tests:
     try:

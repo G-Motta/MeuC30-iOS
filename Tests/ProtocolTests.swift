@@ -516,3 +516,155 @@ final class EQApplyTests: XCTestCase {
         XCTAssertTrue(queue.isIdle)
     }
 }
+
+/// v0.2.7: módulo de bateria. Aceitação estrita e frescor honesto;
+/// nenhum valor velho/inválido vira percentual atual.
+final class BatteryMonitorTests: XCTestCase {
+    private let notifyUUID = "00001102-D102-11E1-9B23-00025B00A5A5"
+    private var now = Date(timeIntervalSince1970: 1_000_000)
+
+    private func makeMonitor() -> BatteryMonitor {
+        var monitor = BatteryMonitor(clock: { [weak self] in self?.now ?? Date() })
+        monitor.beginSession()
+        return monitor
+    }
+
+    @discardableResult
+    private func ingest(_ monitor: inout BatteryMonitor, command: UInt16 = 0x8306,
+                        vendor: UInt16 = 0x000A, uuid: String? = nil,
+                        payload: [UInt8], source: BatterySource = .periodic,
+                        sessionID: Int? = nil, date: Date? = nil)
+        -> BatteryMonitor.IngestResult {
+        monitor.ingest(command: command, vendor: vendor,
+                       characteristicUUID: uuid ?? notifyUUID,
+                       expectedCharacteristicUUID: notifyUUID,
+                       payload: payload, source: source,
+                       sessionID: sessionID ?? monitor.sessionID, date: date)
+    }
+
+    func testAcceptsZeroAndHundredAndCaseConfirmed() {
+        var monitor = makeMonitor()
+        XCTAssertEqual(ingest(&monitor, payload: [0x00, 0]),
+                       .accepted(component: .left, percent: 0))
+        XCTAssertEqual(ingest(&monitor, command: 0x8323, payload: [0x00, 0x1E]),
+                       .accepted(component: .case_, percent: 30))
+        let reading = monitor.reading(for: .case_)
+        XCTAssertEqual(reading.percent, 30)
+        XCTAssertEqual(reading.availability, .confirmed)
+        XCTAssertEqual(reading.confidence, .confirmed)
+        XCTAssertEqual(monitor.reading(for: .left).confidence, .hypothesis)
+    }
+
+    func testRejects101AndBadPayloadLengths() {
+        var monitor = makeMonitor()
+        guard case .rejected = ingest(&monitor, payload: [0x00, 101]) else {
+            return XCTFail("101% deveria ser rejeitado")
+        }
+        guard case .rejected = ingest(&monitor, payload: [0x00]) else {
+            return XCTFail("payload de 1 byte deveria ser rejeitado")
+        }
+        guard case .rejected = ingest(&monitor, payload: [0x00, 50, 0x00]) else {
+            return XCTFail("payload de 3 bytes deveria ser rejeitado")
+        }
+        XCTAssertNil(monitor.reading(for: .left).percent)
+        XCTAssertEqual(monitor.reading(for: .left).availability, .unknown)
+    }
+
+    func testRejectsNonZeroStatusVendorAndCharacteristic() {
+        var monitor = makeMonitor()
+        // O pacote antigo ...83 07 00 5A tem status 00 e valor 90:
+        // status diferente de 00 não é interpretado de jeito nenhum.
+        guard case .rejected = ingest(&monitor, payload: [0x01, 90]) else {
+            return XCTFail("status != 00 deveria ser rejeitado")
+        }
+        guard case .rejected = ingest(&monitor, vendor: 0x001D, payload: [0x00, 90]) else {
+            return XCTFail("vendor errado deveria ser rejeitado")
+        }
+        guard case .rejected = ingest(&monitor, uuid: "FF14", payload: [0x00, 90]) else {
+            return XCTFail("característica errada deveria ser rejeitada")
+        }
+        XCTAssertEqual(ingest(&monitor, command: 0x8310, payload: [0x00, 1]), .notBattery)
+    }
+
+    func testInvalidPreservesPreviousGoodReading() {
+        var monitor = makeMonitor()
+        ingest(&monitor, payload: [0x00, 80])
+        ingest(&monitor, payload: [0x00, 200])
+        ingest(&monitor, vendor: 0x001D, payload: [0x00, 10])
+        let reading = monitor.reading(for: .left)
+        XCTAssertEqual(reading.percent, 80)
+        XCTAssertEqual(reading.availability, .confirmed)
+    }
+
+    func testAbsentUnknownAndTimeoutUnavailable() {
+        var monitor = makeMonitor()
+        XCTAssertEqual(monitor.reading(for: .case_).availability, .unknown)
+        XCTAssertNil(monitor.reading(for: .case_).percent)
+        monitor.markReadFailed(.case_, sessionID: monitor.sessionID)
+        XCTAssertEqual(monitor.reading(for: .case_).availability, .unavailable)
+        XCTAssertNil(monitor.reading(for: .case_).percent)
+    }
+
+    func testRepeatedUpdatesTimestampAndOutOfOrderRejected() {
+        var monitor = makeMonitor()
+        ingest(&monitor, payload: [0x00, 80])
+        now = now.addingTimeInterval(60)
+        ingest(&monitor, payload: [0x00, 80])
+        XCTAssertEqual(monitor.reading(for: .left).lastUpdated, now)
+        let older = now.addingTimeInterval(-30)
+        guard case .rejected = ingest(&monitor, payload: [0x00, 70], date: older) else {
+            return XCTFail("pacote fora de ordem deveria ser rejeitado")
+        }
+        XCTAssertEqual(monitor.reading(for: .left).percent, 80)
+    }
+
+    func testOldSessionPacketDiscarded() {
+        var monitor = makeMonitor()
+        let oldSession = monitor.sessionID
+        monitor.endSession()
+        monitor.beginSession()
+        guard case .rejected = ingest(&monitor, payload: [0x00, 55],
+                                      sessionID: oldSession) else {
+            return XCTFail("pacote de sessão antiga deveria ser descartado")
+        }
+        XCTAssertNil(monitor.reading(for: .left).percent)
+    }
+
+    func testDisconnectStaleAndReconnectStaysStale() {
+        var monitor = makeMonitor()
+        ingest(&monitor, payload: [0x00, 80])
+        monitor.endSession()
+        XCTAssertEqual(monitor.reading(for: .left).availability, .stale)
+        XCTAssertEqual(monitor.reading(for: .left).percent, 80)
+        monitor.beginSession()
+        XCTAssertEqual(monitor.reading(for: .left).availability, .stale)
+        ingest(&monitor, payload: [0x00, 79])
+        XCTAssertEqual(monitor.reading(for: .left).availability, .confirmed)
+        XCTAssertEqual(monitor.reading(for: .left).percent, 79)
+    }
+
+    func testStaleByClockAfterThreeMinutes() {
+        var monitor = makeMonitor()
+        ingest(&monitor, payload: [0x00, 80])
+        now = now.addingTimeInterval(181)
+        XCTAssertEqual(monitor.reading(for: .left).availability, .stale)
+        monitor.refresh()
+        XCTAssertEqual(monitor.reading(for: .left).availability, .stale)
+    }
+
+    func testSpontaneousValidAcceptedWithSource() {
+        var monitor = makeMonitor()
+        XCTAssertEqual(ingest(&monitor, command: 0x8307, payload: [0x00, 64],
+                              source: .spontaneous),
+                       .accepted(component: .right, percent: 64))
+        XCTAssertEqual(monitor.reading(for: .right).source, .spontaneous)
+    }
+
+    func testFailedReadAfterValidThisSessionKeepsConfirmed() {
+        var monitor = makeMonitor()
+        ingest(&monitor, payload: [0x00, 80])
+        monitor.markReadFailed(.left, sessionID: monitor.sessionID)
+        XCTAssertEqual(monitor.reading(for: .left).availability, .confirmed)
+        XCTAssertEqual(monitor.reading(for: .left).percent, 80)
+    }
+}

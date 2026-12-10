@@ -151,26 +151,20 @@ struct StartView: View {
     private var batteryCard: some View {
         Card(title: "Bateria", icon: "battery.75percent") {
             StatusBadge(text: "Estojo confirmado · ordem E/D a distinguir")
-            Text("Estojo (8323) confirmado contra o app oficial. Esquerdo (8306) e direito (8307) seguem a documentação aberta do protocolo, mas a ordem ainda não foi distinguida neste aparelho: na captura ambos estavam em 100%.")
+            Text("Estojo (8323) confirmado contra o app oficial. Esquerdo (8306) e direito (8307) seguem a documentação aberta do protocolo, mas a ordem ainda não foi distinguida neste aparelho: na captura ambos estavam em 100%. Leitura automática ao conectar e a cada 90s com o app aberto; valor desatualizado aparece esmaecido com o horário, e sem leitura confiável aparece Indisponível.")
                 .font(.footnote).foregroundStyle(.secondary)
-            BatteryRow(name: "Esquerdo", command: 0x8306)
-            BatteryRow(name: "Direito", command: 0x8307)
-            BatteryRow(name: "Estojo", command: 0x8323)
-            lastUpdateLine
-        }
-    }
-
-    @ViewBuilder
-    private var lastUpdateLine: some View {
-        if let last = ble.lastUpdate {
-            Text("Última atualização: \(last.formatted(date: .omitted, time: .standard))")
-                .font(.caption).foregroundStyle(.secondary)
+            BatteryRow(component: .left)
+            BatteryRow(component: .right)
+            BatteryRow(component: .case_)
+            Button("Atualizar bateria") { ble.refreshBattery() }
+                .buttonStyle(.bordered)
+                .disabled(!ble.canRefreshBattery)
         }
     }
 
     private var resourcesCard: some View {
         Card(title: "Recursos", icon: "checkmark.shield") {
-            Text("Modo ANC/Transparência validado neste aparelho. Aplicar EQ liberado para teste na v0.2.6 (sem confirmação de leitura). Multipoint, toque, filme, volume de avisos e encontrar fone continuam bloqueados até validação.")
+            Text("Modo ANC/Transparência e aplicar EQ validados neste aparelho (EQ sem confirmação de leitura). Bateria com leitura automática e frescor honesto. Multipoint, toque, filme, volume de avisos e encontrar fone continuam bloqueados até validação.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -178,13 +172,12 @@ struct StartView: View {
 
 struct BatteryRow: View {
     @EnvironmentObject private var ble: BLEManager
-    let name: String
-    let command: UInt16
+    let component: BatteryComponent
 
     var body: some View {
         HStack {
-            Text(name)
-            Text(String(format: "(%04X)", command))
+            Text(component.label)
+            Text(String(format: "(%04X)", component.replyCommand))
                 .font(.footnote.monospaced()).foregroundStyle(.secondary)
             Spacer()
             valueText
@@ -193,16 +186,29 @@ struct BatteryRow: View {
 
     @ViewBuilder
     private var valueText: some View {
-        if let observed = ble.observed[command],
-           let percent = ReadOnlyState.percent(payload: observed.payload) {
-            Text("\(percent)%").font(.headline.monospaced())
-        } else if let observed = ble.observed[command] {
-            Text("payload \(observed.payloadHex)")
-                .font(.footnote.monospaced())
-        } else {
-            Text("Não identificado")
-                .font(.footnote).foregroundStyle(.secondary)
+        let reading = ble.batteryReading(component)
+        switch reading.availability {
+        case .confirmed:
+            if let percent = reading.percent {
+                Text("\(percent)%").font(.headline.monospaced())
+            } else {
+                unavailableText
+            }
+        case .stale:
+            if let percent = reading.percent, let updated = reading.lastUpdated {
+                Text("\(percent)% · última leitura \(updated.formatted(date: .omitted, time: .shortened))")
+                    .font(.footnote.monospaced()).foregroundStyle(.secondary)
+            } else {
+                unavailableText
+            }
+        case .unknown, .unavailable:
+            unavailableText
         }
+    }
+
+    private var unavailableText: some View {
+        Text("Indisponível")
+            .font(.footnote).foregroundStyle(.secondary)
     }
 }
 
@@ -295,7 +301,7 @@ struct ANCView: View {
         if let label = ble.ancModeSendState.label {
             Text(label).font(.footnote)
         } else if ble.isReady && !ble.firmwareS22ConfirmedThisSession {
-            Text("Execute as leituras de diagnóstico nesta conexão para confirmar o firmware S22 e liberar os botões.")
+            Text("Aguardando a leitura automática confirmar o firmware S22 nesta conexão para liberar os botões.")
                 .font(.footnote).foregroundStyle(.secondary)
         } else if !ble.isReady {
             Text("Conecte no fone para liberar os botões.")
@@ -375,7 +381,7 @@ struct EqualizerView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         if !ble.canApplyEQ && !ble.eqSendState.isInProgress {
-            Text("Para aplicar: conecte no fone e rode as leituras de diagnóstico uma vez (confirma o firmware nesta sessão).")
+            Text("Para aplicar: conecte no fone e aguarde a leitura automática confirmar o firmware nesta sessão.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

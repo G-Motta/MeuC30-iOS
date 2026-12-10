@@ -1,15 +1,18 @@
-# Meu C30 v0.2.6 — diagnóstico + modo ANC + EQ para o SOUNDPEATS C30 (iOS)
+# Meu C30 v0.2.7 — diagnóstico + modo ANC + EQ + bateria para o SOUNDPEATS C30 (iOS)
 
 App nativo em português (SwiftUI + CoreBluetooth), para uso pessoal, sem
 login, cadastro, anúncios, analytics ou internet.
 
-A v0.2.6 conecta, descobre serviços, confirma o notify e executa
-**leituras de diagnóstico** a pedido do usuário, registrando TX/RX com
-horário em milissegundos. Alterações liberadas: os botões de modo
-**Normal/ANC/Transparência** (SET 0311, validado neste aparelho,
-confirmado só pela releitura) e **Aplicar EQ ao fone** (9 frames
-0E02 no vendor 001D, liberado para teste; sem leitura de confirmação,
-o app diz apenas "enviado"). Modo jogo foi removido da interface a
+A v0.2.7 conecta, descobre serviços, confirma o notify, lê
+**firmware e as três baterias automaticamente** (polling de 90s em
+primeiro plano, frescor honesto: confirmado/desatualizado/
+indisponível) e executa **leituras de diagnóstico** a pedido do
+usuário, registrando TX/RX com horário em milissegundos. Alterações
+liberadas: os botões de modo **Normal/ANC/Transparência** (SET 0311,
+validado neste aparelho, confirmado só pela releitura) e **Aplicar
+EQ ao fone** (9 frames 0E02 no vendor 001D, validado neste aparelho;
+sem leitura de confirmação, o app diz apenas "enviado"). Modo jogo
+foi removido da interface a
 pedido do usuário (só a leitura segue no diagnóstico). Todos os
 outros comandos de alteração (cenas, multipoint, toque, filme,
 volume de avisos, encontrar fone) continuam bloqueados. É melhor um
@@ -32,12 +35,16 @@ botão claramente desabilitado do que um que finge funcionar.
   1 ANC, 2 Transparência; cena ativa 11 no Normal e 14 em
   ANC/Transparência; SET 0311=01 e =02 confirmados pela releitura e
   pelo som de troca de modo do fone.
-- **EQ liberado para teste (v0.2.6):** comando 0E02 no vendor 001D
-  para o S22, 1 frame por banda, master -4,5 dB, ajuste do usuário
-  somado ao ganho-base Classic — curva em zero reproduz byte a byte
-  os frames Classic da gravação do app oficial num S22 de mesmo
-  firmware. Envio ainda **não** testado neste aparelho e sem leitura
-  de confirmação conhecida.
+- **EQ validado neste aparelho (v0.2.6, 2026-12-10):** comando 0E02
+  no vendor 001D para o S22, 1 frame por banda, master -4,5 dB,
+  ajuste do usuário somado ao ganho-base Classic — curva em zero
+  reproduz byte a byte os frames Classic da gravação do app oficial
+  num S22 de mesmo firmware. Sem leitura de confirmação conhecida;
+  o usuário ouviu o EQ funcionar.
+- **Bateria (v0.2.7):** módulo próprio com aceitação estrita
+  (vendor 000A, característica 1102, payload [00, 0–100]) e estados
+  confirmado/desatualizado/indisponível. Estojo confirmado; ordem
+  esquerdo/direito continua hipótese até os níveis diferirem.
 - **Bloqueado:** toda outra alteração de estado; escrita/notify em
   FF12/FF14/FF15; atualização de firmware; reset de fábrica.
 

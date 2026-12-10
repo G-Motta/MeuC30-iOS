@@ -1,5 +1,29 @@
 # Histórico de alterações
 
+## v0.2.7 — 2026-12-10
+- Módulo de bateria (`Features/BatteryMonitor.swift`), puro e
+  testável, separado de ANC/EQ: componentes esquerdo/direito/estojo
+  com percentual, horário, fonte (diagnóstico/automática/
+  espontânea/manual), disponibilidade (desconhecido/indisponível/
+  desatualizado/confirmado) e confiança (estojo confirmado, ordem
+  E/D hipótese).
+- Aceitação estrita: vendor 000A, característica 1102, comando
+  8306/8307/8323, payload [status, percentual] com status 00 e
+  valor 0–100, sessão atual. Inválido nunca apaga leitura boa;
+  pacote de sessão antiga é descartado. Corrige o `handle()` que
+  sobrescrevia o observado antes de validar.
+- Frescor: desconectar marca tudo desatualizado na hora (valor
+  esmaecido + horário); reconectar continua desatualizado até nova
+  leitura; conectado sem leitura há >3 min = desatualizado;
+  timeout/erro sem leitura válida na sessão = indisponível;
+  nunca lido = desconhecido. Sem leitura confiável a UI mostra
+  "Indisponível" (estojo inclusive, sem estimar pelo LED).
+- Atualização: leitura automática de firmware + 3 baterias ao
+  ficar ready, polling de 90s só em primeiro plano com fila
+  ociosa (para em background/desconexão) e botão "Atualizar
+  bateria". Só GETs já validados; nenhum comando novo.
+- Versão 0.2.7, build 9. Compilar não prova funcionamento no fone.
+
 ## v0.2.6 — 2026-12-10
 - Desbloqueia SOMENTE "Aplicar EQ ao fone" (escolha do usuário),
   além do modo ANC já validado. Modo jogo removido da interface a

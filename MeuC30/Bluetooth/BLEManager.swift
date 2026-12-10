@@ -1,6 +1,7 @@
 import Combine
 import CoreBluetooth
 import Foundation
+import UIKit
 
 enum ConnectionState: Equatable {
     case idle
@@ -24,11 +25,13 @@ enum ConnectionState: Equatable {
     }
 }
 
-/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.6: envia leituras de
-/// diagnóstico (GET) a pedido explícito e duas alterações liberadas:
-/// o SET de modo ANC (0311, validado no hardware na v0.2.5) e aplicar
-/// EQ (0E02 vendor 001D, 9 frames, ainda não testado neste aparelho e
-/// sem leitura de confirmação). Um envio por toque, sem reenvio
+/// Gerencia BLE e o estado OBSERVADO do fone. v0.2.7: leituras de
+/// diagnóstico (GET) a pedido explícito, módulo de bateria com
+/// leitura automática ao conectar e polling de 90s em primeiro plano
+/// (só GETs já validados 0306/0307/0323 + firmware 0309) e duas
+/// alterações liberadas e validadas no hardware: SET de modo ANC
+/// (0311, v0.2.5) e aplicar EQ (0E02 vendor 001D, v0.2.6, sem
+/// leitura de confirmação). Um envio por toque, sem reenvio
 /// automático. Todos os outros SET/encontrar continuam bloqueados e
 /// sem código de envio; modo jogo foi removido da UI a pedido do
 /// usuário (só a leitura 030E segue no diagnóstico).
@@ -45,8 +48,11 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var lastUpdate: Date?
     /// Estado do envio de modo ANC (validado no hardware na v0.2.5).
     @Published var ancModeSendState: ANCModeSendState = .idle
-    /// Estado do envio de EQ (liberado para teste na v0.2.6).
+    /// Estado do envio de EQ (validado no hardware na v0.2.6).
     @Published var eqSendState: EQSendState = .idle
+    /// Monitor de bateria (Features/BatteryMonitor.swift): frescor
+    /// honesto por componente, sem valor velho exibido como atual.
+    @Published private(set) var battery = BatteryMonitor()
     /// Firmware S22 lido NESTA conexão (resposta 8309 após conectar).
     /// Sem isso, os botões de modo ANC ficam desabilitados.
     @Published private(set) var firmwareS22ConfirmedThisSession = false
@@ -62,6 +68,10 @@ final class BLEManager: NSObject, ObservableObject {
     private var connectTimer: DispatchWorkItem?
     private var writeTimer: DispatchWorkItem?
     private var replyTimer: DispatchWorkItem?
+    private var batteryPollTimer: DispatchWorkItem?
+    private var batteryMonitoringActive = false
+    /// Fonte de cada leitura de bateria enfileirada (por specID).
+    private var batteryReadSources: [String: BatterySource] = [:]
     private var cancellables: Set<AnyCancellable> = []
 
     var isReady: Bool {
@@ -86,12 +96,37 @@ final class BLEManager: NSObject, ObservableObject {
             && !eqSendState.isInProgress
     }
 
+    /// Atualização manual de bateria: só com fila ociosa e nada em
+    /// andamento (não compete com diagnóstico/ANC/EQ).
+    var canRefreshBattery: Bool {
+        isReady && queue.isIdle && !isRunningDiagnostics
+            && !ancModeSendState.isInProgress && !eqSendState.isInProgress
+    }
+
+    func batteryReading(_ component: BatteryComponent) -> BatteryReading {
+        battery.reading(for: component)
+    }
+
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
         // Repassa mudanças do logger para a interface atualizar o log ao vivo.
         logger.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        // Polling de bateria só em primeiro plano: para em background,
+        // retoma ao voltar (se ainda conectado).
+        NotificationCenter.default.publisher(
+            for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.batteryPollTimer?.cancel() }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(
+            for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in
+                guard let self, self.isReady else { return }
+                self.battery.refresh()
+                self.scheduleBatteryPoll()
+            }
             .store(in: &cancellables)
     }
 
@@ -145,7 +180,9 @@ final class BLEManager: NSObject, ObservableObject {
 
     func disconnect() {
         connectTimer?.cancel()
+        stopBatteryMonitoring()
         cancelPendingWork(reason: "desconexão")
+        battery.endSession()
         if let peripheral { central.cancelPeripheralConnection(peripheral) }
         notifyEnabled = false
         writeCharacteristic = nil
@@ -165,7 +202,9 @@ final class BLEManager: NSObject, ObservableObject {
             failEQSend(reason: reason)
         }
         firmwareS22ConfirmedThisSession = false
-        let affected = ([queue.current].compactMap { $0 } + queue.pending).map(\.specID)
+        let affectedItems = [queue.current].compactMap { $0 } + queue.pending
+        let affected = affectedItems.map(\.specID)
+        for item in affectedItems { noteBatteryReadFailed(item) }
         // Todo cancelamento aqui é por desconexão: nenhum callback atrasado
         // deve ser esperado na próxima conexão.
         queue.cancelAll(disconnected: true)
@@ -292,6 +331,96 @@ final class BLEManager: NSObject, ObservableObject {
         queue.cancelAll()
     }
 
+    // MARK: - Bateria (módulo BatteryMonitor, v0.2.7)
+    //
+    // Só GETs já validados (firmware 0309 + baterias 0306/0307/0323),
+    // pela fila existente. Leitura automática ao ficar ready, polling
+    // de 90s em primeiro plano com fila ociosa, e botão manual.
+    // Nenhum comando novo, nenhuma escrita desconhecida.
+
+    /// specID -> componente, para leituras de bateria enfileiradas
+    /// (automáticas/manuais) e para as do diagnóstico (battery-a/b/c).
+    private func batteryComponent(forSpecID specID: String) -> BatteryComponent? {
+        switch specID {
+        case "battery-left", "battery-a": return .left
+        case "battery-right", "battery-b": return .right
+        case "battery-case", "battery-c": return .case_
+        default: return nil
+        }
+    }
+
+    private func batterySpecID(for component: BatteryComponent) -> String {
+        switch component {
+        case .left: return "battery-left"
+        case .right: return "battery-right"
+        case .case_: return "battery-case"
+        }
+    }
+
+    private func enqueueBatteryReads(source: BatterySource, includeFirmware: Bool) {
+        if includeFirmware {
+            queue.enqueue(DiagnosticQueue.Item(
+                id: UUID(), specID: "firmware-auto", getCommand: 0x0309,
+                data: PeatsProtocol.frame(command: 0x0309)))
+        }
+        for component in BatteryComponent.allCases {
+            let specID = batterySpecID(for: component)
+            batteryReadSources[specID] = source
+            queue.enqueue(DiagnosticQueue.Item(
+                id: UUID(), specID: specID, getCommand: component.getCommand,
+                data: PeatsProtocol.frame(command: component.getCommand)))
+        }
+        logger.log("FILA", "Leituras de bateria (\(source.label)) colocadas na fila: GET 0306/0307/0323\(includeFirmware ? " + firmware 0309" : "")")
+        drainQueue()
+    }
+
+    /// Ao ficar ready: firmware + 3 baterias, sem precisar do
+    /// diagnóstico manual. Depois, polling de 90s.
+    private func startBatteryMonitoring() {
+        guard !batteryMonitoringActive else { return }
+        batteryMonitoringActive = true
+        if queue.isIdle, !isRunningDiagnostics,
+           !ancModeSendState.isInProgress, !eqSendState.isInProgress {
+            enqueueBatteryReads(source: .periodic, includeFirmware: true)
+        }
+        scheduleBatteryPoll()
+    }
+
+    private func stopBatteryMonitoring() {
+        batteryMonitoringActive = false
+        batteryPollTimer?.cancel()
+        batteryPollTimer = nil
+    }
+
+    private func scheduleBatteryPoll() {
+        batteryPollTimer?.cancel()
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self, self.isReady, self.batteryMonitoringActive else { return }
+            self.battery.refresh()
+            if UIApplication.shared.applicationState == .active,
+               self.queue.isIdle, !self.isRunningDiagnostics,
+               !self.ancModeSendState.isInProgress, !self.eqSendState.isInProgress {
+                self.enqueueBatteryReads(source: .periodic, includeFirmware: false)
+            }
+            self.scheduleBatteryPoll()
+        }
+        batteryPollTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: timer)
+    }
+
+    /// Botão "Atualizar bateria".
+    func refreshBattery() {
+        guard canRefreshBattery else { return }
+        enqueueBatteryReads(source: .manual, includeFirmware: false)
+    }
+
+    /// Timeout/erro de uma leitura de bateria: sem leitura válida
+    /// nesta sessão, o componente fica indisponível (sem inventar).
+    private func noteBatteryReadFailed(_ item: DiagnosticQueue.Item) {
+        guard let component = batteryComponent(forSpecID: item.specID) else { return }
+        battery.markReadFailed(component, sessionID: battery.sessionID)
+    }
+
     private func drainQueue() {
         guard let peripheral, let characteristic = writeCharacteristic else { return }
         guard let item = queue.startNext() else {
@@ -310,6 +439,7 @@ final class BLEManager: NSObject, ObservableObject {
                 expectedCharacteristicUUID: BLEConstants.writeCharacteristic.uuidString,
                 errorMessage: "característica sem propriedade Write")
             readResults[item.specID] = .writeError("característica sem propriedade Write")
+            noteBatteryReadFailed(item)
             diagnosticPhase = "Erro de escrita"
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 failANCModeSend(reason: "característica sem propriedade Write")
@@ -326,6 +456,7 @@ final class BLEManager: NSObject, ObservableObject {
             guard let self, let timedOut = self.queue.writeTimedOut(), timedOut.id == item.id else { return }
             self.logger.log("TIMEOUT", "Escrita sem callback (\(item.specID)); callback atrasado será ignorado")
             self.readResults[item.specID] = .writeError("timeout de escrita")
+            self.noteBatteryReadFailed(item)
             self.diagnosticPhase = "Timeout de escrita"
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 self.failANCModeSend(reason: "timeout de escrita")
@@ -345,6 +476,7 @@ final class BLEManager: NSObject, ObservableObject {
             guard let self, let timedOut = self.queue.replyTimedOut(), timedOut.id == item.id else { return }
             self.logger.log("TIMEOUT", "Sem resposta do fone para \(item.specID) (esperado \(String(format: "%04X", item.expectedReply)))")
             self.readResults[item.specID] = .noReply
+            self.noteBatteryReadFailed(item)
             self.diagnosticPhase = "Timeout de resposta"
             if item.specID == "anc-mode-confirm" {
                 self.failANCModeSend(reason: "releitura 0310 sem resposta (timeout)")
@@ -368,12 +500,65 @@ final class BLEManager: NSObject, ObservableObject {
     private func handle(_ packet: PeatsPacket) {
         logger.log("RX", "Resposta vendor \(packet.vendorHex) cmd \(packet.commandHex) payload \(PeatsProtocol.hex(packet.payload)) | bruto \(packet.rawHex)",
                    characteristicUUID: packet.characteristicUUID)
-        observed[packet.command] = ObservedValue(command: packet.command, payload: packet.payload, date: packet.date)
-        lastUpdate = packet.date
-        if packet.command == 0x8309,
-           let firmware = ReadOnlyState.firmwareText(payload: packet.payload),
-           firmware.hasPrefix("S22") {
-            firmwareS22ConfirmedThisSession = true
+
+        // Item da fila que esta resposta concluiria (sem consumir ainda):
+        // decide a fonte da leitura de bateria e se é espontânea.
+        let associatedItem: DiagnosticQueue.Item? = {
+            guard let item = queue.current,
+                  queue.phase == .awaitingReply(itemID: item.id),
+                  packet.vendor == item.expectedVendor,
+                  packet.command == item.expectedReply,
+                  packet.characteristicUUID.uppercased()
+                    == BLEConstants.notifyCharacteristic.uuidString.uppercased()
+            else { return nil }
+            return item
+        }()
+
+        // Bateria: validação estrita ANTES de qualquer sobrescrita.
+        // Pacote inválido/vendor errado/status != 00 nunca apaga a
+        // leitura boa anterior nem vira percentual na tela; o bruto
+        // já foi registrado no log acima.
+        var batteryAccepted = false
+        var batteryRejected = false
+        if BatteryComponent.fromReplyCommand(packet.command) != nil {
+            let source: BatterySource
+            if let associatedItem {
+                source = batteryReadSources[associatedItem.specID]
+                    ?? (associatedItem.specID.hasPrefix("battery-") ? .diagnostic : .spontaneous)
+            } else {
+                source = .spontaneous
+            }
+            switch battery.ingest(
+                command: packet.command, vendor: packet.vendor,
+                characteristicUUID: packet.characteristicUUID,
+                expectedCharacteristicUUID: BLEConstants.notifyCharacteristic.uuidString,
+                payload: packet.payload, source: source,
+                sessionID: battery.sessionID, date: packet.date) {
+            case .accepted(let component, let percent):
+                batteryAccepted = true
+                observed[packet.command] = ObservedValue(
+                    command: packet.command, payload: packet.payload, date: packet.date)
+                lastUpdate = packet.date
+                logger.log("INFO", "Bateria \(component.label.lowercased()) atualizada: \(percent)% (\(source.label))")
+            case .rejected(let component, let reason):
+                batteryRejected = true
+                logger.log("INFO", "Pacote de bateria (\(component.label.lowercased())) rejeitado: \(reason); leitura anterior preservada")
+                if let associatedItem {
+                    noteBatteryReadFailed(associatedItem)
+                }
+            case .notBattery:
+                break
+            }
+        } else {
+            observed[packet.command] = ObservedValue(command: packet.command, payload: packet.payload, date: packet.date)
+            lastUpdate = packet.date
+            if packet.command == 0x8309, packet.vendor == 0x000A,
+               packet.characteristicUUID.uppercased()
+                   == BLEConstants.notifyCharacteristic.uuidString.uppercased(),
+               let firmware = ReadOnlyState.firmwareText(payload: packet.payload),
+               firmware.hasPrefix("S22") {
+                firmwareS22ConfirmedThisSession = true
+            }
         }
 
         if let item = queue.handleReply(
@@ -388,7 +573,7 @@ final class BLEManager: NSObject, ObservableObject {
                 evaluateANCModeConfirmation(payload: packet.payload)
             }
             drainQueue()
-        } else {
+        } else if !batteryAccepted && !batteryRejected {
             logger.log("INFO", "Resposta não associada a consulta pendente (comando/vendor/característica não conferem, fora de ordem ou espontânea); registrada sem concluir nada")
         }
     }
@@ -407,7 +592,9 @@ extension BLEManager: CBCentralManagerDelegate {
         // uma sessão futura. Sem reconexão automática.
         scanTimer?.cancel()
         connectTimer?.cancel()
+        stopBatteryMonitoring()
         cancelPendingWork(reason: "Bluetooth indisponível")
+        battery.endSession()
         notifyEnabled = false
         writeCharacteristic = nil
         peripheral = nil
@@ -464,6 +651,7 @@ extension BLEManager: CBCentralManagerDelegate {
         // Nova conexão, nova sessão da fila: nenhum callback atrasado da
         // conexão anterior pode ser confundido com confirmação legítima.
         queue.beginNewSession()
+        battery.beginSession()
         firmwareS22ConfirmedThisSession = false
         logger.log("INFO", "Nova sessão da fila de diagnóstico (callbacks antigos descartados)")
         connectionState = .discovering
@@ -473,7 +661,9 @@ extension BLEManager: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard peripheral === self.peripheral else { return }
+        stopBatteryMonitoring()
         cancelPendingWork(reason: "desconexão")
+        battery.endSession()
         notifyEnabled = false
         writeCharacteristic = nil
         parser.reset()
@@ -550,6 +740,7 @@ extension BLEManager: CBPeripheralDelegate {
         logger.log("INFO", "Notify em 1102: \(notifyEnabled ? "habilitado e confirmado" : "desabilitado")")
         if notifyEnabled, writeCharacteristic != nil {
             connectionState = .ready(peripheral.name ?? "fone")
+            startBatteryMonitoring()
         }
     }
 
@@ -615,6 +806,7 @@ extension BLEManager: CBPeripheralDelegate {
             logger.log("ERRO", "Escrita falhou (\(item.specID)): \(message)",
                        characteristicUUID: characteristic.uuid.uuidString)
             readResults[item.specID] = .writeError(message)
+            noteBatteryReadFailed(item)
             diagnosticPhase = "Erro de escrita"
             if item.specID == "anc-mode-set" || item.specID == "anc-mode-confirm" {
                 failANCModeSend(reason: "erro de escrita: \(message)")

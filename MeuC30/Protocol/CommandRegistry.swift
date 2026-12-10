@@ -1,6 +1,8 @@
 import Foundation
 
-/// Registro de comandos conhecidos pelo código. v0.2.6: liberados o
+/// Registro de comandos conhecidos pelo código. v0.2.7: módulo de
+/// bateria lê 0306/0307/0323 automaticamente (GETs validados).
+/// Liberados o
 /// modo ANC (SET 0311, validado no hardware na v0.2.5) e aplicar EQ
 /// (0E02 vendor 001D, frames da gravação oficial no S22; envio ainda
 /// não testado neste aparelho e sem leitura de confirmação). Modo
