@@ -1,5 +1,21 @@
 # Histórico de alterações
 
+## v0.6.0 — 2026-12-10 (SoundPEATS+, build 17)
+- Widget de bateria (WidgetKit): extensão
+  `com.gabriel.meuc30.widget` + App Group; retrato honesto
+  com horário/desatualizado, cores por faixa. **No sideload
+  com Apple ID gratuito a extensão consome um App ID/slot
+  extra (limite de 3 apps)** — ver docs/V0.6.0.md.
+- Reconexão automática ao abrir/voltar ao primeiro plano
+  (periférico conhecido), respeitando desconexão manual.
+- Gráfico da curva do EQ acima dos sliders (só visualização).
+- Notificação local de bateria baixa (<20%, rearme >25%) e
+  haptic de sucesso nas confirmações por releitura.
+- Design: superfícies cinza escuras arredondadas, SF Symbols,
+  títulos do sistema/mono nos números, microanimações.
+  Identidade preto/branco/vermelho preservada; BLE/comandos
+  intactos. Detalhes em docs/V0.6.0.md.
+
 ## v0.5.1 — 2026-12-10 (SoundPEATS+, build 16)
 - Ajustes de UI enviados pelo Gabriel, aplicados como enviados:
   fundo preto fixo sob a barra de status (`safeAreaInset`);

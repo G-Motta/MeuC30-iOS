@@ -2,6 +2,7 @@ import Combine
 import CoreBluetooth
 import Foundation
 import UIKit
+import WidgetKit
 
 enum ConnectionState: Equatable {
     case idle
@@ -79,6 +80,23 @@ final class BLEManager: NSObject, ObservableObject {
     private var batteryMonitoringActive = false
     /// Fonte de cada leitura de bateria enfileirada (por specID).
     private var batteryReadSources: [String: BatterySource] = [:]
+    /// Reconexão automática (v0.6.0): periférico da última conexão
+    /// (UUID do iOS, nunca MAC) e respeito à desconexão manual
+    /// nesta sessão do app.
+    private var userDisconnectedManually = false
+    private var autoReconnectPending = false
+    private var autoReconnectAttemptedThisForeground = false
+    private static let knownPeripheralKey = "knownPeripheralUUID.v1"
+    private var knownPeripheralUUID: UUID? {
+        get {
+            UserDefaults.standard.string(forKey: Self.knownPeripheralKey)
+                .flatMap(UUID.init(uuidString:))
+        }
+        set {
+            UserDefaults.standard.set(newValue?.uuidString,
+                                      forKey: Self.knownPeripheralKey)
+        }
+    }
     private var cancellables: Set<AnyCancellable> = []
 
     var isReady: Bool {
@@ -138,12 +156,19 @@ final class BLEManager: NSObject, ObservableObject {
         // retoma ao voltar (se ainda conectado).
         NotificationCenter.default.publisher(
             for: UIApplication.didEnterBackgroundNotification)
-            .sink { [weak self] _ in self?.batteryPollTimer?.cancel() }
+            .sink { [weak self] _ in
+                self?.batteryPollTimer?.cancel()
+                self?.autoReconnectAttemptedThisForeground = false
+            }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(
             for: UIApplication.willEnterForegroundNotification)
             .sink { [weak self] _ in
-                guard let self, self.isReady else { return }
+                guard let self else { return }
+                if !self.isReady {
+                    self.attemptAutoReconnect()
+                    return
+                }
                 self.battery.refresh()
                 // v0.5.0: ao voltar ao primeiro plano, lê já (se a
                 // fila estiver livre) em vez de esperar o próximo
@@ -155,7 +180,14 @@ final class BLEManager: NSObject, ObservableObject {
 
     // MARK: - Scan / conexão
 
-    func startScan() {
+    /// Varredura manual (botão) limpa a desconexão manual;
+    /// varredura automática (reconexão) conecta sozinha ao
+    /// periférico conhecido quando ele aparecer.
+    func startScan(autoReconnect: Bool = false) {
+        if !autoReconnect {
+            userDisconnectedManually = false
+            autoReconnectPending = false
+        }
         guard central.state == .poweredOn else {
             connectionState = .failed("Bluetooth desligado ou sem permissão")
             return
@@ -184,7 +216,11 @@ final class BLEManager: NSObject, ObservableObject {
         if case .scanning = connectionState { connectionState = .idle }
     }
 
-    func connect(to device: DiscoveredDevice) {
+    func connect(to device: DiscoveredDevice, manual: Bool = true) {
+        if manual {
+            userDisconnectedManually = false
+        }
+        autoReconnectPending = false
         stopScan()
         peripheral = device.peripheral
         device.peripheral.delegate = self
@@ -195,14 +231,20 @@ final class BLEManager: NSObject, ObservableObject {
         let timer = DispatchWorkItem { [weak self] in
             guard let self, case .connecting = self.connectionState else { return }
             self.logger.log("ERRO", "Timeout de conexão")
-            self.disconnect()
+            self.disconnect(manual: false)
             self.connectionState = .failed("timeout ao conectar; feche o app oficial e tente de novo")
         }
         connectTimer = timer
         DispatchQueue.main.asyncAfter(deadline: .now() + BLEConstants.connectTimeout, execute: timer)
     }
 
-    func disconnect() {
+    /// Desconexão pelo botão é manual: a reconexão automática
+    /// não insiste até reabrir o app ou tocar em conectar/procurar.
+    func disconnect(manual: Bool = true) {
+        if manual {
+            userDisconnectedManually = true
+            autoReconnectPending = false
+        }
         connectTimer?.cancel()
         stopBatteryMonitoring()
         cancelPendingWork(reason: "desconexão")
@@ -213,6 +255,42 @@ final class BLEManager: NSObject, ObservableObject {
         parser.reset()
         if case .failed = connectionState {} else { connectionState = .idle }
         logger.log("INFO", "Desconectado (logs e últimas leituras preservados)")
+    }
+
+    /// Reconectar sozinho ao abrir/voltar ao primeiro plano
+    /// (v0.6.0), só com periférico conhecido de conexão anterior
+    /// e sem contrariar desconexão manual. Sem comandos novos:
+    /// é o mesmo caminho de conexão de sempre.
+    func attemptAutoReconnect() {
+        let busy: Bool = {
+            switch connectionState {
+            case .scanning, .connecting, .discovering,
+                 .configuringNotifications, .ready:
+                return true
+            case .idle, .failed:
+                return false
+            }
+        }()
+        guard AutoReconnectPolicy.shouldAttempt(
+            hasKnownPeripheral: knownPeripheralUUID != nil,
+            userDisconnectedManually: userDisconnectedManually,
+            isReady: isReady,
+            isBusyConnectingOrScanning: busy,
+            alreadyAttemptedThisForeground: autoReconnectAttemptedThisForeground),
+            central.state == .poweredOn,
+            let knownID = knownPeripheralUUID else { return }
+        autoReconnectAttemptedThisForeground = true
+        if let known = central.retrievePeripherals(withIdentifiers: [knownID]).first {
+            logger.log("INFO", "Reconexão automática ao periférico conhecido")
+            connect(to: DiscoveredDevice(
+                id: known.identifier, name: known.name ?? "C30",
+                candidateReason: "periférico conhecido", rssi: 0,
+                peripheral: known), manual: false)
+        } else {
+            logger.log("INFO", "Reconexão automática: procurando o periférico conhecido")
+            autoReconnectPending = true
+            startScan(autoReconnect: true)
+        }
     }
 
     private func cancelPendingWork(reason: String) {
@@ -309,6 +387,7 @@ final class BLEManager: NSObject, ObservableObject {
         guard case .awaitingConfirmation(let target) = ancModeSendState else { return }
         if ANCMode.fromReplyPayload(payload) == target {
             ancModeSendState = .confirmed(target)
+            Haptics.success()
             logger.log("INFO", "Modo ANC \(target.label) confirmado pela releitura 8310 = \(PeatsProtocol.hex(payload))")
         } else {
             failANCModeSend(reason: "releitura 8310 = \(PeatsProtocol.hex(payload)), esperado valor \(target.rawValue)")
@@ -475,6 +554,7 @@ final class BLEManager: NSObject, ObservableObject {
         let confirmed = pendingSceneEnvOn ? (env || scene) : (env && scene)
         if confirmed {
             ancSceneSendState = .confirmed(label)
+            Haptics.success()
             logger.log("INFO", "Controle \(label) confirmado pela releitura (adaptativo=\(env), cena=\(scene))")
         } else {
             ancSceneSendState = .failed(label, "releitura não mostrou o estado alvo (adaptativo=\(env), cena=\(scene))")
@@ -561,6 +641,7 @@ final class BLEManager: NSObject, ObservableObject {
         let confirmed = ScalarControl.scalarConfirmed(payload: payload, target: target)
         if confirmed {
             setControlState(.confirmed(label), forSpecID: specID)
+            Haptics.success()
             logger.log("INFO", "Controle \(label) confirmado pela releitura = \(PeatsProtocol.hex(payload))")
         } else {
             failControlSend(forSpecID: specID,
@@ -699,6 +780,22 @@ final class BLEManager: NSObject, ObservableObject {
         battery.markReadFailed(component, sessionID: battery.sessionID)
     }
 
+    /// Grava o retrato para o widget (App Group) só com valores
+    /// lidos nesta sessão; componente ainda não lido vai nil.
+    private func publishBatterySnapshot(date: Date) {
+        func sessionPercent(_ component: BatteryComponent) -> Int? {
+            let reading = battery.reading(for: component)
+            guard reading.sessionID == battery.sessionID else { return nil }
+            return reading.percent
+        }
+        BatteryShared.save(BatterySnapshot(
+            leftPercent: sessionPercent(.left),
+            rightPercent: sessionPercent(.right),
+            casePercent: sessionPercent(.case_),
+            updatedAt: date))
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     private func drainQueue() {
         guard let peripheral, let characteristic = writeCharacteristic else { return }
         guard let item = queue.startNext() else {
@@ -821,6 +918,8 @@ final class BLEManager: NSObject, ObservableObject {
                     command: packet.command, payload: packet.payload, date: packet.date)
                 lastUpdate = packet.date
                 logger.log("INFO", "Bateria \(component.label.lowercased()) atualizada: \(percent)% (\(source.label))")
+                publishBatterySnapshot(date: packet.date)
+                LowBatteryNotifier.shared.evaluate(component: component, percent: percent)
             case .rejected(let component, let reason):
                 batteryRejected = true
                 logger.log("INFO", "Pacote de bateria (\(component.label.lowercased())) rejeitado: \(reason); leitura anterior preservada")
@@ -867,7 +966,10 @@ extension BLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         bluetoothState = central.state
         logger.log("INFO", "Estado Bluetooth: \(central.state.rawValue)")
-        guard central.state != .poweredOn else { return }
+        if central.state == .poweredOn {
+            attemptAutoReconnect()
+            return
+        }
         // Bluetooth indisponível: invalida imediatamente qualquer estado de
         // conexão (inclusive ready), cancela o trabalho pendente e descarta
         // a referência ao periférico para callbacks antigos não alterarem
@@ -934,6 +1036,11 @@ extension BLEManager: CBCentralManagerDelegate {
             devices.append(device)
         }
         devices.sort { $0.rssi > $1.rssi }
+        if autoReconnectPending,
+           peripheral.identifier == knownPeripheralUUID || upper == "SP1076A" {
+            logger.log("INFO", "Reconexão automática: periférico conhecido encontrado no scan")
+            connect(to: device, manual: false)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -943,6 +1050,9 @@ extension BLEManager: CBCentralManagerDelegate {
         // conexão anterior pode ser confundido com confirmação legítima.
         queue.beginNewSession()
         battery.beginSession()
+        // Conexão de fato estabelecida: este é o periférico
+        // conhecido para a reconexão automática futura.
+        knownPeripheralUUID = peripheral.identifier
         firmwareS22ConfirmedThisSession = false
         logger.log("INFO", "Nova sessão da fila de diagnóstico (callbacks antigos descartados)")
         connectionState = .discovering

@@ -518,6 +518,78 @@ def _():
     assert not shows_scene(None)
 
 
+
+# v0.6.0: widget snapshot, alerta bateria baixa, curva EQ, reconexao.
+def snapshot_stale(updated_at, now, stale_after=15 * 60):
+    return updated_at is None or (now - updated_at) > stale_after
+
+def valid_percent(percent):
+    return percent if percent is not None and 0 <= percent <= 100 else None
+
+@test("widget: retrato desatualizado e percentual invalido")
+def _():
+    assert not snapshot_stale(1000, 1060)
+    assert snapshot_stale(1000, 1000 + 16 * 60)
+    assert snapshot_stale(None, 1000)
+    assert valid_percent(101) is None and valid_percent(-1) is None
+    assert valid_percent(100) == 100 and valid_percent(None) is None
+
+class LowBattery:
+    def __init__(self):
+        self.notified = set()
+    def evaluate(self, component, percent):
+        if percent is None or not (0 <= percent <= 100):
+            return False
+        if percent > 25:
+            self.notified.discard(component)
+            return False
+        if percent >= 20 or component in self.notified:
+            return False
+        self.notified.add(component)
+        return True
+
+@test("bateria baixa: uma vez por componente, rearma acima de 25")
+def _():
+    state = LowBattery()
+    assert not state.evaluate("Left", 20)
+    assert state.evaluate("Left", 19)
+    assert not state.evaluate("Left", 10)
+    assert not state.evaluate("Left", 25)
+    assert not state.evaluate("Left", 19)
+    assert not state.evaluate("Left", 26)
+    assert state.evaluate("Left", 19)
+    assert state.evaluate("Case", 5)
+    assert not state.evaluate("Right", None)
+
+def effective_gains(base, offsets):
+    return [b + (offsets[i] if i < len(offsets) else 0)
+            for i, b in enumerate(base)]
+
+def y_fraction(gain, lo=-18.0, hi=12.0):
+    clamped = min(hi, max(lo, gain))
+    return (hi - clamped) / (hi - lo)
+
+@test("eq: ganhos efetivos do grafico e eixo 0dB")
+def _():
+    assert effective_gains([-10, 3.1, 4], [6, -0.5]) == [-4, 2.6, 4]
+    assert abs(y_fraction(12)) < 0.001
+    assert abs(y_fraction(-18) - 1) < 0.001
+    assert abs(y_fraction(0) - 0.4) < 0.001
+    assert y_fraction(30) == 0 and y_fraction(-30) == 1
+
+def should_auto_reconnect(known, manual, ready, busy, attempted):
+    return known and not manual and not ready and not busy and not attempted
+
+@test("reconexao automatica: politica")
+def _():
+    assert should_auto_reconnect(True, False, False, False, False)
+    assert not should_auto_reconnect(False, False, False, False, False)
+    assert not should_auto_reconnect(True, True, False, False, False)
+    assert not should_auto_reconnect(True, False, True, False, False)
+    assert not should_auto_reconnect(True, False, False, True, False)
+    assert not should_auto_reconnect(True, False, False, False, True)
+
+
 failed=0
 for name,fn in tests:
     try:

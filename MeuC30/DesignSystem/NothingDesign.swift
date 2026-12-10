@@ -17,6 +17,9 @@ enum NColor {
     static let yellow = Color(red: 1, green: 0.780, blue: 0)             // #FFC700, bateria 20–69
     static let divider = Color.white.opacity(0.18)
     static let faint = Color.white.opacity(0.08)
+    /// Superfície de seção (v0.6.0): cinza bem escuro sobre o
+    /// preto, profundidade sutil sem sair da identidade.
+    static let surface = Color(red: 0.078, green: 0.078, blue: 0.078) // #141414
 }
 
 enum NSpace {
@@ -64,17 +67,44 @@ struct NDivider: View {
     }
 }
 
-/// Rótulo de seção: mono, caixa alta, tracking largo, com divisória.
+/// Rótulo de seção: mono, caixa alta, tracking largo, com
+/// divisória e SF Symbol opcional (v0.6.0).
 struct NSectionLabel: View {
     let text: String
+    var icon: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: NSpace.sm) {
-            Text(text.uppercased())
-                .font(NFont.label())
-                .tracking(2)
-                .foregroundStyle(NColor.windowGrey)
+            HStack(spacing: NSpace.sm) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(NColor.windowGrey)
+                }
+                Text(text.uppercased())
+                    .font(NFont.label())
+                    .tracking(2)
+                    .foregroundStyle(NColor.windowGrey)
+            }
             NDivider()
         }
+    }
+}
+
+/// Cartão de seção (v0.6.0): superfície cinza bem escura com
+/// cantos levemente arredondados, no espírito Apple, mantendo
+/// preto/branco/vermelho e o conteúdo intacto.
+struct NSectionCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(NSpace.lg)
+            .background(NColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(NColor.divider, lineWidth: 0.5))
     }
 }
 
@@ -157,6 +187,7 @@ struct NChip: View {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.35)
+        .animation(.easeInOut(duration: 0.2), value: isSelected)
     }
 }
 
@@ -209,6 +240,7 @@ struct NBatteryBar: View {
             }
         }
         .opacity(dimmed ? 0.45 : 1)
+        .animation(.easeInOut(duration: 0.35), value: percent)
         .accessibilityHidden(true)
     }
 

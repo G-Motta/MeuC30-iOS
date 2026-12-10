@@ -866,3 +866,82 @@ final class V050Tests: XCTestCase {
         XCTAssertFalse(DisplayVisibility.showsScene(mode: nil))
     }
 }
+
+final class V060Tests: XCTestCase {
+    func testBatterySnapshotRoundTripAndStale() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let snapshot = BatterySnapshot(leftPercent: 70, rightPercent: 69,
+                                       casePercent: 30, updatedAt: now)
+        let data = try JSONEncoder().encode(snapshot)
+        let decoded = try JSONDecoder().decode(BatterySnapshot.self, from: data)
+        XCTAssertEqual(decoded, snapshot)
+        XCTAssertFalse(snapshot.isStale(now: now.addingTimeInterval(60)))
+        XCTAssertTrue(snapshot.isStale(now: now.addingTimeInterval(16 * 60)))
+        // Sem horário = desatualizado; sem valor = indisponível.
+        let empty = BatterySnapshot(leftPercent: nil, rightPercent: nil,
+                                    casePercent: nil, updatedAt: nil)
+        XCTAssertTrue(empty.isStale(now: now))
+        XCTAssertFalse(empty.hasAnyValue)
+    }
+
+    func testBatterySnapshotInvalidPercentIsUnavailable() {
+        let snapshot = BatterySnapshot(leftPercent: 101, rightPercent: -1,
+                                       casePercent: 100, updatedAt: Date())
+        XCTAssertNil(snapshot.left)
+        XCTAssertNil(snapshot.right)
+        XCTAssertEqual(snapshot.case_, 100)
+        XCTAssertEqual(SharedBatteryBand.forPercent(70), .green)
+        XCTAssertEqual(SharedBatteryBand.forPercent(20), .yellow)
+        XCTAssertEqual(SharedBatteryBand.forPercent(19), .red)
+        XCTAssertNil(SharedBatteryBand.forPercent(nil))
+    }
+
+    func testLowBatteryAlertsOnceAndRearmsAbove25() {
+        var state = LowBatteryAlertState()
+        XCTAssertFalse(state.evaluate(component: "Left", percent: 20))
+        XCTAssertTrue(state.evaluate(component: "Left", percent: 19))
+        // Não repete enquanto continuar baixo.
+        XCTAssertFalse(state.evaluate(component: "Left", percent: 10))
+        // 25 ainda não rearma; acima de 25 sim.
+        XCTAssertFalse(state.evaluate(component: "Left", percent: 25))
+        XCTAssertFalse(state.evaluate(component: "Left", percent: 19))
+        XCTAssertFalse(state.evaluate(component: "Left", percent: 26))
+        XCTAssertTrue(state.evaluate(component: "Left", percent: 19))
+        // Componentes são independentes; sem dado, nada muda.
+        XCTAssertTrue(state.evaluate(component: "Case", percent: 5))
+        XCTAssertFalse(state.evaluate(component: "Right", percent: nil))
+    }
+
+    func testEQEffectiveGainsAndYFraction() {
+        let gains = EQCurveMath.effectiveGains(
+            baseGains: [-10, 3.1, 4], offsets: [6, -0.5])
+        XCTAssertEqual(gains, [-4, 2.6, 4])
+        XCTAssertEqual(EQCurveMath.yFraction(gainDB: 12), 0, accuracy: 0.001)
+        XCTAssertEqual(EQCurveMath.yFraction(gainDB: -18), 1, accuracy: 0.001)
+        XCTAssertEqual(EQCurveMath.yFraction(gainDB: 0), 0.4, accuracy: 0.001)
+        // Fora da faixa de exibição: clamp, sem sair do gráfico.
+        XCTAssertEqual(EQCurveMath.yFraction(gainDB: 30), 0, accuracy: 0.001)
+        XCTAssertEqual(EQCurveMath.yFraction(gainDB: -30), 1, accuracy: 0.001)
+    }
+
+    func testAutoReconnectPolicy() {
+        func attempt(known: Bool = true, manual: Bool = false,
+                     ready: Bool = false, busy: Bool = false,
+                     attempted: Bool = false) -> Bool {
+            AutoReconnectPolicy.shouldAttempt(
+                hasKnownPeripheral: known,
+                userDisconnectedManually: manual,
+                isReady: ready,
+                isBusyConnectingOrScanning: busy,
+                alreadyAttemptedThisForeground: attempted)
+        }
+        XCTAssertTrue(attempt())
+        // Sem conexão anterior, nunca reconecta sozinho.
+        XCTAssertFalse(attempt(known: false))
+        // Desconexão manual é respeitada.
+        XCTAssertFalse(attempt(manual: true))
+        XCTAssertFalse(attempt(ready: true))
+        XCTAssertFalse(attempt(busy: true))
+        XCTAssertFalse(attempt(attempted: true))
+    }
+}

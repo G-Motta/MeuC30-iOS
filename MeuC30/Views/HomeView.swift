@@ -36,8 +36,10 @@ struct Card<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(NSpace.lg)
-        .background(NColor.black)
-        .overlay(Rectangle().stroke(NColor.divider, lineWidth: 1))
+        .background(NColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16)
+            .stroke(NColor.divider, lineWidth: 0.5))
     }
 }
 
@@ -57,8 +59,8 @@ struct ScreenHeader: View {
         VStack(alignment: .leading, spacing: NSpace.sm) {
             HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
                 Text(title.uppercased())
-                    .font(NFont.mono(24, weight: .bold))
-                    .tracking(2)
+                    .font(NFont.headline(24))
+                    .tracking(1)
                 Circle().fill(NColor.red).frame(width: 8, height: 8)
                 Spacer()
             }
@@ -132,6 +134,7 @@ struct StartView: View {
     /// Equalizer como item da lista que expande na própria página
     /// (como no oficial). Expandir/recolher não envia BLE.
     private var equalizerItem: some View {
+        NSectionCard {
         VStack(alignment: .leading, spacing: NSpace.md) {
             Button {
                 withAnimation(.easeInOut(duration: 0.25)) {
@@ -139,6 +142,9 @@ struct StartView: View {
                 }
             } label: {
                 HStack(spacing: NSpace.md) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(NColor.windowGrey)
                     Text("Equalizer").font(NFont.body(16))
                     Spacer()
                     Image(systemName: eqExpanded ? "chevron.up" : "chevron.down")
@@ -153,7 +159,7 @@ struct StartView: View {
                 EqualizerView()
                     .transition(.opacity)
             }
-            NDivider()
+        }
         }
     }
 
@@ -162,6 +168,9 @@ struct StartView: View {
             DiagnosticsView()
         } label: {
             HStack(spacing: NSpace.md) {
+                Image(systemName: "wrench.and.screwdriver")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(NColor.windowGrey)
                 Text("DIAGNOSTICS")
                     .font(NFont.label(12)).tracking(1.5)
                     .foregroundStyle(NColor.windowGrey)
@@ -180,8 +189,8 @@ struct StartView: View {
         VStack(alignment: .leading, spacing: NSpace.sm) {
             HStack(alignment: .firstTextBaseline, spacing: NSpace.sm) {
                 Text("SOUNDPEATS+")
-                    .font(NFont.mono(24, weight: .bold))
-                    .tracking(2)
+                    .font(NFont.headline(24))
+                    .tracking(1)
                 Circle().fill(NColor.red).frame(width: 8, height: 8)
                 Spacer()
                 if DisplayVisibility.showsModel(isReady: ble.isReady) {
@@ -269,11 +278,13 @@ struct StartView: View {
     }
 
     private var batterySection: some View {
-        VStack(alignment: .leading, spacing: NSpace.lg) {
-            NSectionLabel(text: "Battery")
-            BatteryRow(component: .left)
-            BatteryRow(component: .right)
-            BatteryRow(component: .case_)
+        NSectionCard {
+            VStack(alignment: .leading, spacing: NSpace.lg) {
+                NSectionLabel(text: "Battery", icon: "battery.100")
+                BatteryRow(component: .left)
+                BatteryRow(component: .right)
+                BatteryRow(component: .case_)
+            }
         }
     }
 }
@@ -329,6 +340,8 @@ struct BatteryRow: View {
         case .confirmed:
             if let percent = reading.percent {
                 Text("\(percent)%").font(NFont.mono(28, weight: .bold))
+                    .contentTransition(.numericText())
+                    .animation(.easeInOut(duration: 0.35), value: percent)
             } else {
                 unavailableText
             }
@@ -369,13 +382,15 @@ struct ANCView: View {
     @EnvironmentObject private var ble: BLEManager
 
     var body: some View {
-        VStack(alignment: .leading, spacing: NSpace.xl) {
-            modeSection
-            if DisplayVisibility.showsScene(mode: currentMode) {
-                sceneSection
-                    .transition(.opacity)
+        NSectionCard {
+            VStack(alignment: .leading, spacing: NSpace.xl) {
+                modeSection
+                if DisplayVisibility.showsScene(mode: currentMode) {
+                    sceneSection
+                        .transition(.opacity)
+                }
+                statusLine
             }
-            statusLine
         }
         .animation(.easeInOut(duration: 0.25), value: currentMode)
     }
@@ -386,7 +401,7 @@ struct ANCView: View {
 
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Mode")
+            NSectionLabel(text: "Mode", icon: "waveform")
             HStack(spacing: NSpace.sm) {
                 ForEach([ANCMode.normal, .transparency, .anc], id: \.rawValue) { mode in
                     NChip(title: mode.label,
@@ -426,7 +441,7 @@ struct ANCView: View {
 
     private var sceneSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Scene")
+            NSectionLabel(text: "Scene", icon: "square.grid.2x2")
             sceneRow(Array(Self.sceneOptions.prefix(2)))
             sceneRow(Array(Self.sceneOptions.suffix(2)))
         }
@@ -504,7 +519,7 @@ struct EqualizerView: View {
     /// 12 presets oficiais em linhas de 3 chips.
     private var presetSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Preset")
+            NSectionLabel(text: "Preset", icon: "music.note.list")
             ForEach(0..<4, id: \.self) { row in
                 presetRow(row)
             }
@@ -526,6 +541,8 @@ struct EqualizerView: View {
     private var bandSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
             NSectionLabel(text: "Bands")
+            EQCurveGraph(preset: appState.eqPreset,
+                         offsets: appState.eqOffsets)
             activeBandHeader
             bandRows
             scaleLabels
@@ -765,10 +782,10 @@ struct ControlsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: NSpace.xl) {
-            touchSection
-            promptVolumeSection
-            adaptiveSection
-            gesturesSection
+            NSectionCard { touchSection }
+            NSectionCard { promptVolumeSection }
+            NSectionCard { adaptiveSection }
+            NSectionCard { gesturesSection }
             statusLine
             diagnosticsLink
         }
@@ -800,7 +817,7 @@ struct ControlsView: View {
 
     private var touchSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Touch")
+            NSectionLabel(text: "Touch", icon: "hand.tap")
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: NSpace.xs) {
                     Text("Disable touch control")
@@ -825,7 +842,7 @@ struct ControlsView: View {
 
     private var promptVolumeSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Prompt volume")
+            NSectionLabel(text: "Prompt volume", icon: "speaker.wave.2")
             HStack(alignment: .firstTextBaseline) {
                 Text("Voice prompt volume")
                     .font(NFont.body(16))
@@ -847,7 +864,7 @@ struct ControlsView: View {
     /// ANC adaptativo liberado na v0.4.0 (diferencial confirmado).
     private var adaptiveSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Adaptive ANC")
+            NSectionLabel(text: "Adaptive ANC", icon: "ear")
             HStack(alignment: .center) {
                 Text(adaptiveStateText)
                     .font(NFont.body(16))
@@ -868,7 +885,7 @@ struct ControlsView: View {
     /// fone, sem códigos crus. Sem leitura, "Unavailable".
     private var gesturesSection: some View {
         VStack(alignment: .leading, spacing: NSpace.md) {
-            NSectionLabel(text: "Gestures")
+            NSectionLabel(text: "Gestures", icon: "hand.point.up.left")
             if let gestures = observedGestures {
                 ForEach(gestures) { gesture in
                     GestureRow(gesture: gesture)
@@ -904,6 +921,9 @@ struct ControlsView: View {
             DiagnosticsView()
         } label: {
             HStack(spacing: NSpace.md) {
+                Image(systemName: "wrench.and.screwdriver")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(NColor.windowGrey)
                 Text("DIAGNOSTICS")
                     .font(NFont.label(12)).tracking(1.5)
                     .foregroundStyle(NColor.windowGrey)
